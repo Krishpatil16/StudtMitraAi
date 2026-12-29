@@ -1,0 +1,178 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated student academic profile and dashboard streak state.",
+      "type": "object",
+      "properties": {
+        "displayName": { "type": "string", "description": "Student display name" },
+        "stream": { "type": "string", "description": "Academic stream or major" },
+        "semester": { "type": "string", "description": "Current semester or year" },
+        "preferredLanguage": { "type": "string", "enum": ["en", "hinglish", "hi"] },
+        "knowledgeLevel": { "type": "string", "enum": ["beginner", "intermediate", "advanced"] },
+        "onboardingCompleted": { "type": "boolean" },
+        "studyStreak": { "type": "integer" },
+        "lastActiveDate": { "type": "string", "description": "YYYY-MM-DD local date string" },
+        "photoUrl": { "type": "string", "description": "Optional profile avatar URL" },
+        "examFocus": { "type": "string", "description": "Optional upcoming exam focus" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["displayName", "stream", "semester", "preferredLanguage", "knowledgeLevel", "onboardingCompleted", "studyStreak", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Chat thread scoped to a specialized persona and optional PDFs.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "personaId": { "type": "string" },
+        "summary": { "type": "string" },
+        "messageCount": { "type": "integer" },
+        "lastMessagePreview": { "type": "string" },
+        "attachedDocIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "personaId", "summary", "messageCount", "lastMessagePreview", "attachedDocIds", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Individual message turn inside a conversation.",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "content": { "type": "string" },
+        "personaId": { "type": "string" },
+        "provider": { "type": "string" },
+        "modelName": { "type": "string" },
+        "citations": { "type": "array" },
+        "feedback": { "type": "string", "enum": ["none", "up", "down"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["role", "content", "personaId", "provider", "modelName", "citations", "feedback", "createdAt", "updatedAt"]
+    },
+    "MemoryItem": {
+      "title": "MemoryItem",
+      "description": "Persistent user-controlled AI memory fact isolated per account.",
+      "type": "object",
+      "properties": {
+        "category": { "type": "string", "enum": ["background", "learning_style", "project", "goal", "preference"] },
+        "fact": { "type": "string" },
+        "active": { "type": "boolean" },
+        "sourceConvId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["category", "fact", "active", "createdAt", "updatedAt"]
+    },
+    "PdfDocumentMeta": {
+      "title": "PdfDocumentMeta",
+      "description": "Metadata and cached AI artifacts for an uploaded PDF document.",
+      "type": "object",
+      "properties": {
+        "fileName": { "type": "string" },
+        "fileSizeBytes": { "type": "integer" },
+        "pageCount": { "type": "integer" },
+        "chunkCount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["processing", "ready", "error"] },
+        "summary": { "type": "string" },
+        "importantQuestions": { "type": "string" },
+        "revisionNotes": { "type": "string" },
+        "errorMessage": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fileName", "fileSizeBytes", "pageCount", "chunkCount", "status", "summary", "importantQuestions", "revisionNotes", "createdAt", "updatedAt"]
+    },
+    "SubjectItem": {
+      "title": "SubjectItem",
+      "description": "Academic subject with target hours and optional exam date.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "code": { "type": "string" },
+        "targetHours": { "type": "integer" },
+        "completedHours": { "type": "integer" },
+        "examDateMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "code", "targetHours", "completedHours", "createdAt", "updatedAt"]
+    },
+    "StudyTask": {
+      "title": "StudyTask",
+      "description": "Actionable study, Python practice, or notes task.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "subjectName": { "type": "string" },
+        "category": { "type": "string", "enum": ["study", "python", "notes"] },
+        "completed": { "type": "boolean" },
+        "scheduledDate": { "type": "string" },
+        "durationMinutes": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "subjectName", "category", "completed", "scheduledDate", "durationMinutes", "createdAt", "updatedAt"]
+    },
+    "QuizSet": {
+      "title": "QuizSet",
+      "description": "AI-generated MCQ quiz set with native list of question maps.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "sourceLabel": { "type": "string" },
+        "questionCount": { "type": "integer" },
+        "bestScore": { "type": "integer" },
+        "attempts": { "type": "integer" },
+        "questions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "sourceLabel", "questionCount", "bestScore", "attempts", "questions", "createdAt", "updatedAt"]
+    },
+    "FlashcardDeck": {
+      "title": "FlashcardDeck",
+      "description": "AI-generated flashcard deck with native list of card maps.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "sourceLabel": { "type": "string" },
+        "cardCount": { "type": "integer" },
+        "masteredCount": { "type": "integer" },
+        "cards": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "sourceLabel", "cardCount", "masteredCount", "cards", "createdAt", "updatedAt"]
+    },
+    "ActivityItem": {
+      "title": "ActivityItem",
+      "description": "Recent student activity entry displayed on Dashboard.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "type": { "type": "string", "enum": ["pdf", "python", "study", "chat", "notes"] },
+        "targetRoute": { "type": "string" },
+        "targetId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "type", "targetRoute", "targetId", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Per-user student profile." },
+    "/users/{userId}/conversations/{convId}": { "schema": { "$ref": "#/entities/Conversation" }, "description": "User conversations." },
+    "/users/{userId}/conversations/{convId}/messages/{msgId}": { "schema": { "$ref": "#/entities/ChatMessage" }, "description": "Messages in a conversation." },
+    "/users/{userId}/memories/{memId}": { "schema": { "$ref": "#/entities/MemoryItem" }, "description": "Persistent AI memory facts." },
+    "/users/{userId}/documents/{docId}": { "schema": { "$ref": "#/entities/PdfDocumentMeta" }, "description": "Uploaded PDF metadata & cached summaries." },
+    "/users/{userId}/subjects/{subjectId}": { "schema": { "$ref": "#/entities/SubjectItem" }, "description": "Academic subjects." },
+    "/users/{userId}/studyTasks/{taskId}": { "schema": { "$ref": "#/entities/StudyTask" }, "description": "Daily/weekly study tasks." },
+    "/users/{userId}/quizSets/{quizId}": { "schema": { "$ref": "#/entities/QuizSet" }, "description": "MCQ quiz sets." },
+    "/users/{userId}/flashcardDecks/{deckId}": { "schema": { "$ref": "#/entities/FlashcardDeck" }, "description": "Flashcard decks." },
+    "/users/{userId}/activity/{activityId}": { "schema": { "$ref": "#/entities/ActivityItem" }, "description": "Recent activity feed." }
+  }
+}
