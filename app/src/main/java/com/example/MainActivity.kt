@@ -506,6 +506,7 @@ private fun CampusMindAppShell(
                             studioInitialTab = tabIdx
                             currentRoute = CampusRoute.AI_STUDIO
                         },
+                        onOpenSettings = { navigateTo(CampusRoute.SETTINGS) },
                     )
 
                     CampusRoute.PDF_QA -> PdfQaScreen(

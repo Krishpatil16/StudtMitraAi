@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -24,12 +25,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.delay
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -310,7 +316,14 @@ private fun SyntaxHighlightedCodeCard(
     language: String,
     code: String,
 ) {
-    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1500L)
+            copied = false
+        }
+    }
     val highlighted = remember(code, language) { highlightCode(code) }
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -335,12 +348,15 @@ private fun SyntaxHighlightedCodeCard(
                     color = Color(0xFFB4A5FF),
                 )
                 IconButton(
-                    onClick = { clipboard.setText(AnnotatedString(code)) },
+                    onClick = {
+                        copyTextWithFeedback(context, code, "Code snippet")
+                        copied = true
+                    },
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.ContentCopy,
-                        contentDescription = "Copy code",
-                        tint = Color(0xFFD0D5EE),
+                        imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                        contentDescription = if (copied) "Copied" else "Copy code",
+                        tint = if (copied) Color(0xFF4ADE80) else Color(0xFFD0D5EE),
                         modifier = Modifier.height(18.dp),
                     )
                 }

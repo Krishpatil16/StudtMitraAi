@@ -20,11 +20,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Style
@@ -37,9 +37,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -51,9 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -63,6 +61,7 @@ import com.example.core.PdfDocumentMeta
 import com.example.core.QuizSet
 import com.example.ui.components.CampusCard
 import com.example.ui.components.MarkdownTextView
+import com.example.ui.components.copyTextWithFeedback
 import com.example.ui.theme.BadgeBlueBg
 import com.example.ui.theme.BadgeBlueFg
 import com.example.ui.theme.BadgeLavenderBg
@@ -89,10 +88,11 @@ fun NotesGeneratorScreen(
     onDeleteQuiz: (String) -> Unit = {},
     onDeleteDeck: (String) -> Unit = {},
 ) {
-    val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
     var topicInput by remember { mutableStateOf("") }
+    var quizCount by remember { mutableIntStateOf(5) }
+    var flashcardCount by remember { mutableIntStateOf(6) }
     var activeQuiz by remember { mutableStateOf<QuizSet?>(null) }
     var activeDeck by remember { mutableStateOf<FlashcardDeck?>(null) }
 
@@ -111,7 +111,7 @@ fun NotesGeneratorScreen(
                 modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(BadgeLavenderBg),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.MenuBook, null, tint = BadgeLavenderFg, modifier = Modifier.size(22.dp))
+                Icon(Icons.AutoMirrored.Rounded.MenuBook, null, tint = BadgeLavenderFg, modifier = Modifier.size(22.dp))
             }
             Column {
                 Text("Notes Generator", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold))
@@ -119,7 +119,7 @@ fun NotesGeneratorScreen(
             }
         }
 
-        TabRow(selectedTabIndex = selectedTab) {
+        PrimaryTabRow(selectedTabIndex = selectedTab) {
             Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Notes & Qs") })
             Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("MCQs (${quizSets.size})") })
             Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Flashcards (${flashcardDecks.size})") })
@@ -166,7 +166,7 @@ fun NotesGeneratorScreen(
                                     ) {
                                         Text("Revision Notes", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = CampusPurple)
                                         Row {
-                                            IconButton(onClick = { clipboard.setText(AnnotatedString(doc.revisionNotes)) }) {
+                                            IconButton(onClick = { copyTextWithFeedback(context, doc.revisionNotes, "Revision Notes") }) {
                                                 Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy revision notes", modifier = Modifier.size(18.dp))
                                             }
                                             IconButton(onClick = {
@@ -191,7 +191,7 @@ fun NotesGeneratorScreen(
                                     ) {
                                         Text("Important Exam Questions", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = CampusPurple)
                                         Row {
-                                            IconButton(onClick = { clipboard.setText(AnnotatedString(doc.importantQuestions)) }) {
+                                            IconButton(onClick = { copyTextWithFeedback(context, doc.importantQuestions, "Important Questions") }) {
                                                 Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy important questions", modifier = Modifier.size(18.dp))
                                             }
                                             IconButton(onClick = {
@@ -225,10 +225,20 @@ fun NotesGeneratorScreen(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Questions:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            listOf(5, 10, 15).forEach { count ->
+                                FilterChip(
+                                    selected = quizCount == count,
+                                    onClick = { quizCount = count },
+                                    label = { Text("$count") },
+                                )
+                            }
+                        }
                         Button(
                             onClick = {
                                 if (topicInput.isNotBlank()) {
-                                    onGenerateQuiz(topicInput, false, 5)
+                                    onGenerateQuiz(topicInput, false, quizCount)
                                     topicInput = ""
                                 }
                             },
@@ -237,7 +247,7 @@ fun NotesGeneratorScreen(
                         ) {
                             Icon(Icons.Rounded.AutoAwesome, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Generate 5 MCQs")
+                            Text("Generate $quizCount MCQs")
                         }
                         if (documents.any { it.status == "ready" }) {
                             Row(
@@ -247,7 +257,7 @@ fun NotesGeneratorScreen(
                                 documents.filter { it.status == "ready" }.forEach { doc ->
                                     FilterChip(
                                         selected = false,
-                                        onClick = { onGenerateQuiz(doc.id, true, 5) },
+                                        onClick = { onGenerateQuiz(doc.id, true, quizCount) },
                                         label = { Text("From ${doc.fileName.substringBeforeLast(".").take(18)}") },
                                     )
                                 }
@@ -285,10 +295,20 @@ fun NotesGeneratorScreen(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Cards:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            listOf(6, 10, 12).forEach { count ->
+                                FilterChip(
+                                    selected = flashcardCount == count,
+                                    onClick = { flashcardCount = count },
+                                    label = { Text("$count") },
+                                )
+                            }
+                        }
                         Button(
                             onClick = {
                                 if (topicInput.isNotBlank()) {
-                                    onGenerateFlashcards(topicInput, false, 6)
+                                    onGenerateFlashcards(topicInput, false, flashcardCount)
                                     topicInput = ""
                                 }
                             },
@@ -297,7 +317,7 @@ fun NotesGeneratorScreen(
                         ) {
                             Icon(Icons.Rounded.Style, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Generate 6 Flashcards")
+                            Text("Generate $flashcardCount Flashcards")
                         }
                         if (documents.any { it.status == "ready" }) {
                             Row(
@@ -307,7 +327,7 @@ fun NotesGeneratorScreen(
                                 documents.filter { it.status == "ready" }.forEach { doc ->
                                     FilterChip(
                                         selected = false,
-                                        onClick = { onGenerateFlashcards(doc.id, true, 6) },
+                                        onClick = { onGenerateFlashcards(doc.id, true, flashcardCount) },
                                         enabled = !isGenerating,
                                         label = { Text("From ${doc.fileName.substringBeforeLast(".").take(18)}") },
                                     )
@@ -339,7 +359,8 @@ fun NotesGeneratorScreen(
     }
 
     // Interactive Quiz Player Dialog
-    activeQuiz?.let { quiz ->
+    activeQuiz?.let { quizSnapshot ->
+        val quiz = quizSets.firstOrNull { it.id == quizSnapshot.id } ?: quizSnapshot
         val questions = remember(quiz.id) { quiz.parsedQuestions() }
         var qIdx by remember { mutableIntStateOf(0) }
         var selectedOpt by remember { mutableIntStateOf(-1) }
@@ -408,8 +429,9 @@ fun NotesGeneratorScreen(
     }
 
     // Interactive Flip-Card Flashcard Player Dialog
-    activeDeck?.let { deck ->
-        val cards = remember(deck.id, deck.masteredCount) { deck.parsedCards() }
+    activeDeck?.let { deckSnapshot ->
+        val deck = flashcardDecks.firstOrNull { it.id == deckSnapshot.id } ?: deckSnapshot
+        val cards = remember(deck.id, deck.masteredCount, deck.cards) { deck.parsedCards() }
         var idx by remember { mutableIntStateOf(0) }
         var flipped by remember { mutableStateOf(false) }
 

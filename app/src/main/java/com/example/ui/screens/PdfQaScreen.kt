@@ -29,14 +29,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.CompareArrows
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
@@ -49,7 +50,6 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -75,9 +75,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -89,6 +88,7 @@ import com.example.ui.components.MarkdownTextView
 import com.example.ui.components.PurpleGradientBrush
 import com.example.ui.components.RealPdfViewerDialog
 import com.example.ui.components.UserAvatarCircle
+import com.example.ui.components.copyTextWithFeedback
 import com.example.ui.components.formatBytes
 import java.io.File
 import com.example.ui.theme.BadgeLavenderBg
@@ -129,7 +129,7 @@ fun PdfQaScreen(
     onGenerateNotes: (PdfDocumentMeta, String) -> Unit,
     onGenerateMcqs: (PdfDocumentMeta) -> Unit,
 ) {
-    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val extra = LocalCampusColors.current
     var input by remember { mutableStateOf("") }
     var multiCompareMode by remember { mutableStateOf(false) }
@@ -224,7 +224,7 @@ fun PdfQaScreen(
                             FilterChip(
                                 selected = multiCompareMode,
                                 onClick = { multiCompareMode = !multiCompareMode },
-                                leadingIcon = { Icon(Icons.Rounded.CompareArrows, null, modifier = Modifier.size(16.dp)) },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.CompareArrows, null, modifier = Modifier.size(16.dp)) },
                                 label = { Text("Compare") },
                             )
                             OutlinedButton(
@@ -361,7 +361,7 @@ fun PdfQaScreen(
                             intelligenceBadges = badges,
                             isSpeakingThis = speakingKey == msg.id,
                             isSynthesizingThis = isSynthesizingVoice && speakingKey == msg.id,
-                            onCopy = { clipboard.setText(AnnotatedString(msg.content)) },
+                            onCopy = { copyTextWithFeedback(context, msg.content, "PDF answer") },
                             onRegenerate = onRegenerate,
                             onSpeak = { onSpeak(msg.content, msg.id) },
                             onStopSpeaking = onStopSpeaking,
@@ -800,7 +800,7 @@ fun PdfAiResponseCard(
                                 )
                             } else {
                                 ActionChipButton(
-                                    icon = Icons.Rounded.VolumeUp,
+                                    icon = Icons.AutoMirrored.Rounded.VolumeUp,
                                     label = "Listen",
                                     onClick = onSpeak,
                                     testTag = "listen_audio_button",

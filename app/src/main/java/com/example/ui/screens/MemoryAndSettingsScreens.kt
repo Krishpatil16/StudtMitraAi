@@ -63,6 +63,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.core.AiEngineConfig
+import com.example.core.AiModelPresets
 import com.example.core.MemoryItem
 import com.example.core.RevisionReminderManager
 import com.example.core.UserProfile
@@ -243,6 +244,8 @@ fun SettingsScreen(
     var ttsRateSlider by remember(config.ttsRate) { mutableFloatStateOf(config.ttsRate) }
     var ttsPitchSlider by remember(config.ttsPitch) { mutableFloatStateOf(config.ttsPitch) }
     var notifHint by remember { mutableStateOf<String?>(null) }
+    var aiSaveHint by remember { mutableStateOf<String?>(null) }
+    var profileSaveHint by remember { mutableStateOf<String?>(null) }
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -402,8 +405,56 @@ fun SettingsScreen(
                     )
                 }
                 OutlinedTextField(primaryModel, { primaryModel = it }, label = { Text("Primary Gemini Model ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    AiModelPresets.geminiPrimary.forEach { preset ->
+                        FilterChip(
+                            selected = primaryModel.trim() == preset,
+                            onClick = {
+                                primaryModel = preset
+                                onUpdateConfig { it.copy(primaryGeminiModel = preset) }
+                                aiSaveHint = "Primary model set to $preset"
+                            },
+                            label = { Text(preset) },
+                        )
+                    }
+                }
                 OutlinedTextField(fallbackModel, { fallbackModel = it }, label = { Text("Fallback Gemini Model ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    AiModelPresets.geminiFallback.forEach { preset ->
+                        FilterChip(
+                            selected = fallbackModel.trim() == preset,
+                            onClick = {
+                                fallbackModel = preset
+                                onUpdateConfig { it.copy(fallbackGeminiModel = preset) }
+                                aiSaveHint = "Fallback model set to $preset"
+                            },
+                            label = { Text(preset) },
+                        )
+                    }
+                }
                 OutlinedTextField(openRouterModel, { openRouterModel = it }, label = { Text("OpenRouter Model ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    AiModelPresets.openRouterFree.forEach { preset ->
+                        FilterChip(
+                            selected = openRouterModel.trim() == preset,
+                            onClick = {
+                                openRouterModel = preset
+                                onUpdateConfig { it.copy(openRouterModel = preset) }
+                                aiSaveHint = "OpenRouter model set to ${preset.substringAfterLast("/")}"
+                            },
+                            label = { Text(preset.substringAfterLast("/").substringBefore(":")) },
+                        )
+                    }
+                }
                 OutlinedTextField(
                     value = openRouterKey,
                     onValueChange = { openRouterKey = it },
@@ -437,22 +488,54 @@ fun SettingsScreen(
                     Text("Auto-fallback on limits / timeout", style = MaterialTheme.typography.bodySmall)
                     Switch(checked = config.autoFallback, onCheckedChange = { v -> onUpdateConfig { it.copy(autoFallback = v) } })
                 }
-                Button(
-                    onClick = {
-                        onUpdateConfig {
-                            it.copy(
-                                primaryGeminiModel = primaryModel.trim(),
-                                fallbackGeminiModel = fallbackModel.trim(),
-                                openRouterModel = openRouterModel.trim(),
-                                openRouterApiKey = openRouterKey.trim(),
-                                temperature = tempSlider,
-                                summaryThreshold = summarySlider.toInt(),
-                            )
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = CampusPurple),
+                if (!aiSaveHint.isNullOrBlank()) {
+                    Text(aiSaveHint.orEmpty(), style = MaterialTheme.typography.labelSmall, color = CampusPurple)
+                }
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Save AI Configuration") }
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val defaults = AiEngineConfig()
+                            primaryModel = defaults.primaryGeminiModel
+                            fallbackModel = defaults.fallbackGeminiModel
+                            openRouterModel = defaults.openRouterModel
+                            tempSlider = defaults.temperature
+                            summarySlider = defaults.summaryThreshold.toFloat()
+                            onUpdateConfig {
+                                it.copy(
+                                    primaryGeminiModel = defaults.primaryGeminiModel,
+                                    fallbackGeminiModel = defaults.fallbackGeminiModel,
+                                    openRouterModel = defaults.openRouterModel,
+                                    temperature = defaults.temperature,
+                                    maxOutputTokens = defaults.maxOutputTokens,
+                                    summaryThreshold = defaults.summaryThreshold,
+                                    autoFallback = defaults.autoFallback,
+                                )
+                            }
+                            aiSaveHint = "Reset to recommended default models"
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Reset Defaults") }
+                    Button(
+                        onClick = {
+                            onUpdateConfig {
+                                it.copy(
+                                    primaryGeminiModel = primaryModel.trim(),
+                                    fallbackGeminiModel = fallbackModel.trim(),
+                                    openRouterModel = openRouterModel.trim(),
+                                    openRouterApiKey = openRouterKey.trim(),
+                                    temperature = tempSlider,
+                                    summaryThreshold = summarySlider.toInt(),
+                                )
+                            }
+                            aiSaveHint = "AI configuration saved!"
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = CampusPurple),
+                        modifier = Modifier.weight(1.4f),
+                    ) { Text("Save AI Configuration") }
+                }
             }
         }
 
@@ -534,8 +617,14 @@ fun SettingsScreen(
                         FilterChip(selected = pLang == code, onClick = { pLang = code }, label = { Text(lbl) })
                     }
                 }
+                if (!profileSaveHint.isNullOrBlank()) {
+                    Text(profileSaveHint.orEmpty(), style = MaterialTheme.typography.labelSmall, color = CampusPurple)
+                }
                 Button(
-                    onClick = { onUpdateProfile(pName, pStream, pSemester, pLang, pLevel, pExam) },
+                    onClick = {
+                        onUpdateProfile(pName, pStream, pSemester, pLang, pLevel, pExam)
+                        profileSaveHint = "Academic profile updated!"
+                    },
                     colors = ButtonDefaults.buttonColors(containerColor = CampusPurple),
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Update Profile") }

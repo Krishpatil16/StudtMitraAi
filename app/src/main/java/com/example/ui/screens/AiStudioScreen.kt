@@ -23,17 +23,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Grading
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Grading
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MovieCreation
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -59,10 +59,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,6 +72,7 @@ import com.example.ui.components.AiGraphCanvasCard
 import com.example.ui.components.CampusCard
 import com.example.ui.components.ExplainerPlayerCard
 import com.example.ui.components.MarkdownTextView
+import com.example.ui.components.copyTextWithFeedback
 import com.example.ui.theme.BadgeLavenderBg
 import com.example.ui.theme.BadgeLavenderFg
 import com.example.ui.theme.BadgeMintBg
@@ -124,7 +123,6 @@ fun AiStudioScreen(
     onStopSpeaking: () -> Unit,
 ) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
     var activeTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 4)) }
 
     Column(
@@ -169,7 +167,7 @@ fun AiStudioScreen(
             "Photo" to Icons.Rounded.Image,
             "Graph" to Icons.Rounded.BarChart,
             "Video" to Icons.Rounded.MovieCreation,
-            "Grader" to Icons.Rounded.Grading,
+            "Grader" to Icons.AutoMirrored.Rounded.Grading,
             "Mind Map" to Icons.Rounded.AutoAwesome,
         )
         Row(
@@ -230,7 +228,7 @@ fun AiStudioScreen(
                 isSpeakingModel = speakingKey == "studio_grader",
                 isSynthesizingModel = isSynthesizingVoice && speakingKey == "studio_grader",
                 onEvaluate = onEvaluateAnswer,
-                onCopy = { clipboard.setText(AnnotatedString(it)) },
+                onCopy = { copyTextWithFeedback(context, it, "Model answer") },
                 onSpeak = { onSpeakWithKey(it, "studio_grader", null) },
                 onStopSpeaking = onStopSpeaking,
             )
@@ -242,7 +240,7 @@ fun AiStudioScreen(
                 isSpeakingThis = speakingKey == "studio_mindmap",
                 isSynthesizingThis = isSynthesizingVoice && speakingKey == "studio_mindmap",
                 onGenerate = onGenerateMindMap,
-                onCopy = { clipboard.setText(AnnotatedString(it)) },
+                onCopy = { copyTextWithFeedback(context, it, "Formula & mind map") },
                 onSpeak = { onSpeakWithKey(it, "studio_mindmap", null) },
                 onStopSpeaking = onStopSpeaking,
             )
@@ -617,7 +615,7 @@ private fun AnswerGraderTab(
                     Spacer(Modifier.width(8.dp))
                     Text("Evaluating answer…")
                 } else {
-                    Icon(Icons.Rounded.Grading, null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.AutoMirrored.Rounded.Grading, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Evaluate & Grade Answer")
                 }
@@ -710,7 +708,7 @@ private fun AnswerGraderTab(
                             }
                         } else {
                             OutlinedButton(onClick = { onSpeak(evaluation.modelAnswer) }) {
-                                Icon(Icons.Rounded.VolumeUp, null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("Listen")
                             }
@@ -788,7 +786,7 @@ private fun MindMapTab(
                         }
                     } else {
                         OutlinedButton(onClick = { onSpeak(markdown) }) {
-                            Icon(Icons.Rounded.VolumeUp, null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Listen")
                         }

@@ -1,5 +1,9 @@
 package com.example.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -25,12 +29,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SupportAgent
@@ -43,7 +48,6 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -99,7 +103,7 @@ enum class CampusRoute(
     PDF_QA("pdf_qa", "PDF Q&A", Icons.Rounded.Description, Icons.Outlined.Description),
     PYTHON_TUTOR("python_tutor", "Python Tutor", Icons.Rounded.Code, Icons.Outlined.Code),
     STUDY_PLANNER("study_planner", "Study Planner", Icons.Rounded.CalendarMonth, Icons.Outlined.CalendarMonth),
-    NOTES_GENERATOR("notes_generator", "Notes Generator", Icons.Rounded.MenuBook, Icons.Outlined.MenuBook),
+    NOTES_GENERATOR("notes_generator", "Notes Generator", Icons.AutoMirrored.Rounded.MenuBook, Icons.AutoMirrored.Outlined.MenuBook),
     AI_STUDIO("ai_studio", "AI Studio", Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome),
     CAMPUS_ASSISTANT("campus_assistant", "Campus Assistant", Icons.Rounded.SupportAgent, Icons.Outlined.SupportAgent),
     SETTINGS("settings", "Settings", Icons.Rounded.Settings, Icons.Outlined.Settings),
@@ -109,6 +113,12 @@ val PurpleGradientBrush: Brush
     @Composable get() = Brush.horizontalGradient(
         listOf(CampusPurpleLight, CampusPurple, CampusPurpleDark)
     )
+
+fun copyTextWithFeedback(context: Context, text: String, label: String = "studyMitraAi") {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+    cm?.setPrimaryClip(ClipData.newPlainText(label, text))
+    Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+}
 
 @Composable
 fun CampusCard(

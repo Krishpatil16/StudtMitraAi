@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Bolt
@@ -32,7 +33,6 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LocalFireDepartment
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material3.HorizontalDivider
@@ -102,6 +102,7 @@ fun DashboardScreen(
     onNavigate: (CampusRoute) -> Unit,
     onOpenPersona: (String) -> Unit,
     onOpenStudioTab: (Int) -> Unit = { onNavigate(CampusRoute.AI_STUDIO) },
+    onOpenSettings: () -> Unit = { onNavigate(CampusRoute.SETTINGS) },
 ) {
     val firstName = profile?.displayName?.substringBefore(" ")?.ifBlank { "Student" } ?: "Student"
     val moduleCount = subjects.size + documents.count { it.status == "ready" }
@@ -247,6 +248,18 @@ fun DashboardScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    Surface(
+                        onClick = onOpenSettings,
+                        shape = RoundedCornerShape(10.dp),
+                        color = BadgeLavenderBg,
+                    ) {
+                        Text(
+                            text = "Models",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = CampusPurple,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
                     Surface(shape = RoundedCornerShape(10.dp), color = BadgeMintBg) {
                         Text(
                             text = "Studio",
@@ -264,7 +277,7 @@ fun DashboardScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    StatKpiCard("$moduleCount", "Modules", Icons.Rounded.MenuBook, BadgeLavenderBg, BadgeLavenderFg, Modifier.weight(1f))
+                    StatKpiCard("$moduleCount", "Modules", Icons.AutoMirrored.Rounded.MenuBook, BadgeLavenderBg, BadgeLavenderFg, Modifier.weight(1f))
                     StatKpiCard("$tasksDone", "Tasks Done", Icons.Rounded.CheckCircle, BadgeMintBg, BadgeMintFg, Modifier.weight(1f))
                     StatKpiCard("$overallPercent%", "Study Progress", Icons.Rounded.BarChart, BadgeLavenderBg, BadgeLavenderFg, Modifier.weight(1f))
                     StatKpiCard("$streakDays ${if (streakDays == 1L) "Day" else "Days"}", "Study Streak", Icons.Rounded.LocalFireDepartment, BadgePeachBg, BadgePeachFg, Modifier.weight(1f))
@@ -272,7 +285,7 @@ fun DashboardScreen(
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        StatKpiCard("$moduleCount", "Modules", Icons.Rounded.MenuBook, BadgeLavenderBg, BadgeLavenderFg, Modifier.weight(1f))
+                        StatKpiCard("$moduleCount", "Modules", Icons.AutoMirrored.Rounded.MenuBook, BadgeLavenderBg, BadgeLavenderFg, Modifier.weight(1f))
                         StatKpiCard("$tasksDone", "Tasks Done", Icons.Rounded.CheckCircle, BadgeMintBg, BadgeMintFg, Modifier.weight(1f))
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -297,18 +310,31 @@ fun DashboardScreen(
                 }
 
                 if (isWide) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        QuickActionCard("Ask a PDF", "Get answers from your notes", Icons.Rounded.Description, BadgeLavenderBg, BadgeLavenderFg, Modifier.weight(1f)) {
-                            onNavigate(CampusRoute.PDF_QA)
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            QuickActionCard("Ask a PDF", "Get answers from your notes", Icons.Rounded.Description, BadgeLavenderBg, BadgeLavenderFg, Modifier.weight(1f)) {
+                                onNavigate(CampusRoute.PDF_QA)
+                            }
+                            QuickActionCard("Code with AI", "Learn & practice Python", Icons.Rounded.Code, BadgeBlueBg, BadgeBlueFg, Modifier.weight(1f)) {
+                                onNavigate(CampusRoute.PYTHON_TUTOR)
+                            }
+                            QuickActionCard("Plan My Study", "Create your study schedule", Icons.Rounded.CalendarMonth, BadgeAmberBg, BadgeAmberFg, Modifier.weight(1f)) {
+                                onNavigate(CampusRoute.STUDY_PLANNER)
+                            }
+                            QuickActionCard("Write with AI", "Improve, summarize or draft", Icons.Rounded.Edit, BadgePinkBg, BadgePinkFg, Modifier.weight(1f)) {
+                                onOpenPersona("writing_coach")
+                            }
                         }
-                        QuickActionCard("Code with AI", "Learn & practice Python", Icons.Rounded.Code, BadgeBlueBg, BadgeBlueFg, Modifier.weight(1f)) {
-                            onNavigate(CampusRoute.PYTHON_TUTOR)
-                        }
-                        QuickActionCard("Plan My Study", "Create your study schedule", Icons.Rounded.CalendarMonth, BadgeAmberBg, BadgeAmberFg, Modifier.weight(1f)) {
-                            onNavigate(CampusRoute.STUDY_PLANNER)
-                        }
-                        QuickActionCard("Write with AI", "Improve, summarize or draft", Icons.Rounded.Edit, BadgePinkBg, BadgePinkFg, Modifier.weight(1f)) {
-                            onOpenPersona("writing_coach")
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            QuickActionCard("AI Studio", "Photo, graph & explainer video", Icons.Rounded.AutoAwesome, BadgeLavenderBg, BadgeLavenderFg, Modifier.weight(1f)) {
+                                onOpenStudioTab(0)
+                            }
+                            QuickActionCard("Answer Grader", "Score & topper model answer", Icons.Rounded.BarChart, BadgeMintBg, BadgeMintFg, Modifier.weight(1f)) {
+                                onOpenStudioTab(3)
+                            }
+                            QuickActionCard("Notes & Quiz", "Revision notes, MCQs & cards", Icons.AutoMirrored.Rounded.MenuBook, BadgeBlueBg, BadgeBlueFg, Modifier.weight(1f)) {
+                                onNavigate(CampusRoute.NOTES_GENERATOR)
+                            }
                         }
                     }
                 } else {
@@ -530,7 +556,7 @@ private fun RecentActivityCard(
                         "pdf" -> Triple(Icons.Rounded.Description, BadgeLavenderBg, BadgeLavenderFg)
                         "python" -> Triple(Icons.Rounded.Code, BadgeBlueBg, BadgeBlueFg)
                         "study" -> Triple(Icons.Rounded.CalendarMonth, BadgeAmberBg, BadgeAmberFg)
-                        "notes" -> Triple(Icons.Rounded.MenuBook, BadgeMintBg, BadgeMintFg)
+                        "notes" -> Triple(Icons.AutoMirrored.Rounded.MenuBook, BadgeMintBg, BadgeMintFg)
                         else -> Triple(Icons.Rounded.AutoAwesome, BadgePinkBg, BadgePinkFg)
                     }
                     Row(

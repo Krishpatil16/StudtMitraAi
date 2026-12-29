@@ -1,9 +1,11 @@
 package com.example
 
+import com.example.core.AiModelPresets
 import com.example.core.CampusPersonas
 import com.example.core.FlashcardDeck
 import com.example.core.QuizSet
 import com.example.core.cleanJsonObject
+import com.example.core.isFallbackEligibleFailure
 import com.example.core.isTransientFailure
 import com.example.ui.components.buildLast7DaysFocusData
 import com.example.ui.components.formatBytes
@@ -58,6 +60,23 @@ class CampusMindUnitTest {
         assertTrue(isTransientFailure(RuntimeException("Service temporarily unavailable (503)")))
         assertFalse(isTransientFailure(RuntimeException("HTTP 403 app check attestation failed")))
         assertFalse(isTransientFailure(RuntimeException("HTTP 401 unauthorized api key")))
+    }
+
+    @Test
+    fun isFallbackEligibleFailure_allowsModel404ButBlocksAuthAndAppCheck() {
+        assertTrue(isFallbackEligibleFailure(RuntimeException("HTTP 404 model not found")))
+        assertTrue(isFallbackEligibleFailure(RuntimeException("Model is not supported for generateContent")))
+        assertTrue(isFallbackEligibleFailure(RuntimeException("HTTP 429 quota exceeded")))
+        assertFalse(isFallbackEligibleFailure(RuntimeException("HTTP 403 app check token invalid")))
+        assertFalse(isFallbackEligibleFailure(RuntimeException("HTTP 401 unauthorized")))
+    }
+
+    @Test
+    fun aiModelPresets_containsExpectedNonEmptyDefaults() {
+        assertTrue(AiModelPresets.geminiPrimary.contains("gemini-4-hydrogen"))
+        assertTrue(AiModelPresets.geminiPrimary.contains("gemini-2.5-flash"))
+        assertTrue(AiModelPresets.geminiFallback.contains("gemini-3.5-flash-lite"))
+        assertTrue(AiModelPresets.openRouterFree.all { it.endsWith(":free") })
     }
 
     @Test

@@ -66,10 +66,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -80,6 +78,7 @@ import com.example.core.Conversation
 import com.example.ui.components.CampusCard
 import com.example.ui.components.PurpleGradientBrush
 import com.example.ui.components.UserAvatarCircle
+import com.example.ui.components.copyTextWithFeedback
 import com.example.ui.theme.BadgeLavenderBg
 import com.example.ui.theme.CampusPurple
 import com.example.ui.theme.LocalCampusColors
@@ -118,7 +117,6 @@ fun AssistantChatScreen(
     onOpenStudio: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
     val extra = LocalCampusColors.current
     val persona = CampusPersonas.byId(if (isPythonTutorMode) "python_tutor" else selectedPersonaId)
 
@@ -338,7 +336,7 @@ fun AssistantChatScreen(
                         intelligenceBadges = badges,
                         isSpeakingThis = speakingKey == msg.id,
                         isSynthesizingThis = isSynthesizingVoice && speakingKey == msg.id,
-                        onCopy = { clipboard.setText(AnnotatedString(msg.content)) },
+                        onCopy = { copyTextWithFeedback(context, msg.content, "AI response") },
                         onRegenerate = onRegenerate,
                         onSpeak = { onSpeak(msg.content, msg.id) },
                         onStopSpeaking = onStopSpeaking,

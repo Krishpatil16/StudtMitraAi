@@ -45,6 +45,29 @@ private const val FALLBACK_TIMEOUT_MS = 35_000L
 
 private val TRANSIENT_HTTP_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_REGEX = Regex("\\b(?:400|401|403)\\b")
+private val MODEL_UNAVAILABLE_REGEX = Regex("\\b404\\b")
+
+object AiModelPresets {
+    val geminiPrimary: List<String> = listOf(
+        "gemini-4-hydrogen",
+        "gemini-2.5-flash",
+        "gemini-2.5-pro",
+        "gemini-3.5-flash-lite",
+    )
+
+    val geminiFallback: List<String> = listOf(
+        "gemini-3.5-flash-lite",
+        "gemini-2.5-flash-lite",
+        "gemini-2.5-flash",
+    )
+
+    val openRouterFree: List<String> = listOf(
+        "meta-llama/llama-3.3-70b-instruct:free",
+        "deepseek/deepseek-r1:free",
+        "qwen/qwen-2.5-72b-instruct:free",
+        "google/gemma-3-27b-it:free",
+    )
+}
 private val TRANSIENT_PHRASES = listOf(
     "unavailable",
     "overloaded",
@@ -106,6 +129,7 @@ class GeminiAiProvider : AiProvider {
         temperature: Float,
         maxTokens: Int,
         responseSchema: Schema? = null,
+        includeThinkingConfig: Boolean = true,
     ): GenerativeModel {
         val level = resolveThinkingLevel(modelName)
         return Firebase.ai.generativeModel(
@@ -113,8 +137,10 @@ class GeminiAiProvider : AiProvider {
             generationConfig = generationConfig {
                 this.temperature = temperature
                 this.maxOutputTokens = maxTokens
-                thinkingConfig = thinkingConfig {
-                    thinkingLevel = level
+                if (includeThinkingConfig) {
+                    thinkingConfig = thinkingConfig {
+                        thinkingLevel = level
+                    }
                 }
                 if (responseSchema != null) {
                     responseMimeType = "application/json"
@@ -129,37 +155,56 @@ class GeminiAiProvider : AiProvider {
         )
     }
 
+    private fun isThinkingUnsupportedError(e: Exception): Boolean {
+        val msg = e.message.orEmpty().lowercase()
+        return "thinking" in msg && ("not supported" in msg || "invalid" in msg || "unknown" in msg)
+    }
+
+    private suspend fun <T> withThinkingFallback(block: suspend (includeThinking: Boolean) -> T): T =
+        try {
+            block(true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isThinkingUnsupportedError(e)) throw e
+            Log.w(TAG, "Model rejected thinkingConfig; retrying without thinkingConfig")
+            block(false)
+        }
+
     override suspend fun streamResponse(
         request: AiRequest,
         modelName: String,
         onDelta: (String) -> Unit,
     ): String {
-        val model = buildModel(
-            modelName = modelName,
-            systemInstructionText = request.systemInstruction,
-            temperature = request.config.temperature,
-            maxTokens = request.config.maxOutputTokens,
-        )
         val sdkHistory: List<Content> = request.history.map { turn ->
             content(if (turn.role == "assistant") "model" else "user") {
                 text(turn.content)
             }
         }
-        val accumulated = StringBuilder()
-        val stream = if (sdkHistory.isEmpty()) {
-            model.generateContentStream(request.userPrompt)
-        } else {
-            val chat = model.startChat(history = sdkHistory)
-            chat.sendMessageStream(request.userPrompt)
-        }
-        stream.collect { chunk ->
-            val delta = chunk.text
-            if (!delta.isNullOrEmpty()) {
-                accumulated.append(delta)
-                onDelta(delta)
+        return withThinkingFallback { includeThinking ->
+            val model = buildModel(
+                modelName = modelName,
+                systemInstructionText = request.systemInstruction,
+                temperature = request.config.temperature,
+                maxTokens = request.config.maxOutputTokens,
+                includeThinkingConfig = includeThinking,
+            )
+            val accumulated = StringBuilder()
+            val stream = if (sdkHistory.isEmpty()) {
+                model.generateContentStream(request.userPrompt)
+            } else {
+                val chat = model.startChat(history = sdkHistory)
+                chat.sendMessageStream(request.userPrompt)
             }
+            stream.collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    accumulated.append(delta)
+                    onDelta(delta)
+                }
+            }
+            accumulated.toString()
         }
-        return accumulated.toString()
     }
 
     suspend fun generateStructuredJson(
@@ -172,19 +217,20 @@ class GeminiAiProvider : AiProvider {
         val primary = config.primaryGeminiModel.ifBlank { "gemini-4-hydrogen" }
         val fallback = config.fallbackGeminiModel.ifBlank { "gemini-3.5-flash-lite" }
 
-        suspend fun runAttempt(modelName: String): String {
+        suspend fun runAttempt(modelName: String): String = withThinkingFallback { includeThinking ->
             val model = buildModel(
                 modelName = modelName,
                 systemInstructionText = systemInstruction,
                 temperature = config.temperature.coerceAtMost(0.4f),
                 maxTokens = maxTokens,
                 responseSchema = schema,
+                includeThinkingConfig = includeThinking,
             )
             val buffer = StringBuilder()
             model.generateContentStream(prompt).collect { chunk ->
                 buffer.append(chunk.text.orEmpty())
             }
-            return buffer.toString()
+            buffer.toString()
         }
 
         return try {
@@ -197,8 +243,8 @@ class GeminiAiProvider : AiProvider {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!config.autoFallback || fallback == primary || !isTransientFailure(e)) throw e
-            Log.w(TAG, "Primary JSON model transient error; failing over to $fallback", e)
+            if (!config.autoFallback || fallback == primary || !isFallbackEligibleFailure(e)) throw e
+            Log.w(TAG, "Primary JSON model failed; failing over to $fallback", e)
             withTimeout(FALLBACK_TIMEOUT_MS) { runAttempt(fallback) }
         }
     }
@@ -218,18 +264,19 @@ class GeminiAiProvider : AiProvider {
                     "Do not summarize or omit content."
             )
         }
-        suspend fun runAttempt(modelName: String): String {
+        suspend fun runAttempt(modelName: String): String = withThinkingFallback { includeThinking ->
             val model = buildModel(
                 modelName = modelName,
                 systemInstructionText = "You are a precise PDF OCR and text extraction engine.",
                 temperature = 0.0f,
                 maxTokens = 8192,
+                includeThinkingConfig = includeThinking,
             )
             val buffer = StringBuilder()
             model.generateContentStream(promptContent).collect { chunk ->
                 buffer.append(chunk.text.orEmpty())
             }
-            return buffer.toString()
+            buffer.toString()
         }
         return try {
             withTimeout(PRIMARY_TIMEOUT_MS) { runAttempt(primary) }
@@ -239,7 +286,7 @@ class GeminiAiProvider : AiProvider {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!isTransientFailure(e)) throw e
+            if (!isFallbackEligibleFailure(e)) throw e
             withTimeout(FALLBACK_TIMEOUT_MS) { runAttempt(fallback) }
         }
     }
@@ -336,6 +383,16 @@ fun isTransientFailure(e: Exception): Boolean {
     return TRANSIENT_HTTP_REGEX.containsMatchIn(msg) || TRANSIENT_PHRASES.any { it in msg }
 }
 
+fun isFallbackEligibleFailure(e: Exception): Boolean {
+    if (isTransientFailure(e)) return true
+    val msg = e.message.orEmpty().lowercase()
+    if ("app check" in msg || Regex("\\b(?:401|403)\\b").containsMatchIn(msg)) return false
+    return MODEL_UNAVAILABLE_REGEX.containsMatchIn(msg) ||
+        "not found" in msg ||
+        "is not supported" in msg ||
+        "not supported for generatecontent" in msg
+}
+
 internal fun cleanJsonObject(raw: String): String {
     val trimmed = raw.trim()
         .removePrefix("```json")
@@ -429,7 +486,7 @@ class AiEngineHub(
         } catch (e: Exception) {
             val canFallback = request.config.autoFallback &&
                 (primaryPair != fallbackPair) &&
-                (useOpenRouter || isTransientFailure(e))
+                (useOpenRouter || isFallbackEligibleFailure(e))
             if (!canFallback) throw e
             Log.w(TAG, "Primary provider failed; failing over to ${fallbackPair.second}", e)
             emit(AiStreamEvent.FallbackNotice("Primary busy — switched to ${fallbackPair.second}"))
@@ -502,7 +559,7 @@ class AiEngineHub(
             val canFailover = request.config.autoFallback &&
                 !emittedAny &&
                 !(primaryProvider.id == "gemini" && primaryModel == fallbackModel) &&
-                (useOpenRouter || isTransientFailure(e))
+                (useOpenRouter || isFallbackEligibleFailure(e))
             if (!canFailover) throw e
             Log.w(TAG, "Primary failed (${e.message}); falling back to $fallbackModel")
             send(AiStreamEvent.FallbackNotice("Switched to $fallbackModel automatically"))

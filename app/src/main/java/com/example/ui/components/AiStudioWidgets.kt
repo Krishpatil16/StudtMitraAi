@@ -30,13 +30,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -590,7 +590,7 @@ fun ExplainerPlayerCard(
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Rounded.VolumeUp, null, tint = CampusPurple, modifier = Modifier.size(16.dp))
+                        Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, tint = CampusPurple, modifier = Modifier.size(16.dp))
                         Text("Voiceover Script", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = CampusPurple)
                     }
                     Text(scene.narration, style = MaterialTheme.typography.bodySmall)
