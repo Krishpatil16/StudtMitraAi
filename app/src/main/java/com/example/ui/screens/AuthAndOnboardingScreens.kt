@@ -109,7 +109,7 @@ fun AuthScreen(
                 }
                 Column {
                     Text(
-                        text = "studyMitraAi",
+                        text = "CampusMind",
                         style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
                         color = MaterialTheme.colorScheme.onBackground,
                     )
@@ -322,7 +322,7 @@ fun OnboardingScreen(
                         Text("Let's set up your profile", style = MaterialTheme.typography.headlineSmall)
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "studyMitraAi adapts explanations and your dashboard to your coursework.",
+                            "CampusMind adapts explanations and your dashboard to your coursework.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -437,7 +437,7 @@ fun OnboardingScreen(
                     modifier = Modifier.fillMaxWidth().height(50.dp).testTag("onboarding_next_button"),
                 ) {
                     Text(
-                        text = if (step < 2) "Continue" else "Enter studyMitraAi",
+                        text = if (step < 2) "Continue" else "Enter CampusMind",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         color = Color.White,
                     )

@@ -1,5 +1,5 @@
 {
-  "name": "studyMitraAi",
+  "name": "CampusMind",
   "description": "Intelligent university student companion with 6 AI personas, citation-backed PDF Q&A with comparison tables, persistent memory, study planner, notes/quiz/flashcard generator, and voice AI.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

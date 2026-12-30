@@ -114,7 +114,7 @@ val PurpleGradientBrush: Brush
         listOf(CampusPurpleLight, CampusPurple, CampusPurpleDark)
     )
 
-fun copyTextWithFeedback(context: Context, text: String, label: String = "studyMitraAi") {
+fun copyTextWithFeedback(context: Context, text: String, label: String = "CampusMind") {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
     cm?.setPrimaryClip(ClipData.newPlainText(label, text))
     Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
@@ -171,7 +171,7 @@ fun SidebarContent(
         // Brand Wordmark (exact screenshot header)
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
             Text(
-                text = "studyMitraAi",
+                text = "CampusMind",
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                 color = MaterialTheme.colorScheme.onBackground,
             )
@@ -581,7 +581,7 @@ fun VoiceConversationDialog(
                         isSynthesizing -> "Preparing human voice…"
                         isSpeaking -> if (activeVoiceLabel.isNotBlank()) "$activeVoiceLabel • tap Stop to interrupt" else "Speaking reply… tap stop to interrupt"
                         !voiceError.isNullOrBlank() -> voiceError
-                        else -> "Tap microphone to talk with studyMitraAi"
+                        else -> "Tap microphone to talk with CampusMind"
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

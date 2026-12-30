@@ -707,7 +707,7 @@ fun PdfAiResponseCard(
                 .background(BadgeLavenderBg),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Rounded.School, contentDescription = "studyMitraAi", tint = CampusPurple, modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.School, contentDescription = "CampusMind", tint = CampusPurple, modifier = Modifier.size(18.dp))
         }
         Spacer(Modifier.width(8.dp))
         CampusCard(modifier = Modifier.weight(1f)) {

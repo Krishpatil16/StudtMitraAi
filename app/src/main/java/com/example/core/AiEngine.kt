@@ -332,7 +332,7 @@ class OpenRouterAiProvider : AiProvider {
             .url("https://openrouter.ai/api/v1/chat/completions")
             .header("Authorization", "Bearer $apiKey")
             .header("Content-Type", "application/json")
-            .header("X-Title", "studyMitraAi")
+            .header("X-Title", "CampusMind AI")
             .post(bodyJson.toString().toRequestBody("application/json".toMediaType()))
             .build()
 

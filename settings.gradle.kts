@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "studyMitraAi"
+rootProject.name = "CampusMind"
 
 include(":app")

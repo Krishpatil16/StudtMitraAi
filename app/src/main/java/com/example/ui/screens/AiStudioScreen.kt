@@ -838,7 +838,7 @@ private fun StudioErrorCard(message: String) {
 private fun shareBitmap(context: android.content.Context, bitmap: Bitmap) {
     runCatching {
         val dir = File(context.cacheDir, "shared_images").apply { mkdirs() }
-        val file = File(dir, "studymitra_diagram_${System.currentTimeMillis()}.png")
+        val file = File(dir, "campusmind_diagram_${System.currentTimeMillis()}.png")
         FileOutputStream(file).use { out ->
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
         }

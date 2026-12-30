@@ -17,7 +17,7 @@ import com.example.MainActivity
 import com.example.R
 import java.util.Calendar
 
-private const val CHANNEL_ID = "studymitra_daily_revision"
+private const val CHANNEL_ID = "campusmind_daily_revision"
 private const val NOTIFICATION_ID = 4021
 private const val ALARM_REQUEST_CODE = 4022
 
@@ -30,7 +30,7 @@ object RevisionReminderManager {
                 "Daily Revision Reminders",
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
-                description = "Gentle daily nudge from studyMitraAi to complete your study plan and flashcards."
+                description = "Gentle daily nudge from CampusMind to complete your study plan and flashcards."
             }
             val nm = context.getSystemService(NotificationManager::class.java)
             nm?.createNotificationChannel(channel)
@@ -86,7 +86,7 @@ object RevisionReminderManager {
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("Time for your daily revision")
-            .setContentText("Start a 25-min focus session or review flashcards in studyMitraAi.")
+            .setContentText("Start a 25-min focus session or review flashcards in CampusMind.")
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .setContentIntent(contentIntent)

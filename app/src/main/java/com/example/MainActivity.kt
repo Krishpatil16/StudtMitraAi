@@ -185,7 +185,7 @@ private fun CampusMindRoot(appPreferences: AppPreferences) {
                 ) {
                     CircularProgressIndicator(color = CampusPurple)
                     Text(
-                        text = "Loading studyMitraAi…",
+                        text = "Loading CampusMind…",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

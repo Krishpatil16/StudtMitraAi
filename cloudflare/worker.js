@@ -1,17 +1,17 @@
 const RELEASE_INFO = {
-  appName: "studyMitraAi",
+  appName: "CampusMind",
   packageId: "com.aistudio.campusmindai.kqvtxm",
-  versionName: "1.1.0",
-  versionCode: 2,
+  versionName: "1.2.0",
+  versionCode: 3,
   minSdk: 24,
   targetSdk: 37,
-  apkFileName: "studyMitraAi-v1.1.0-debug.apk",
-  apkSizeBytes: 33617415,
+  apkFileName: "CampusMind-v1.2.0-debug.apk",
+  apkSizeBytes: 33617419,
   apkSizeLabel: "32.1 MB",
-  sha256: "5283ffa4ec7d703863084e7c7d5bf1964a70a3d0a3a7548fffd21f9a11f97b10",
+  sha256: "def42dfbe424915565873b396e13955365b6fcc2d76e298c7397bd5978eecaeb",
   githubRepo: "https://github.com/Krishpatil16/StudtMitraAi",
-  githubReleaseUrl: "https://github.com/Krishpatil16/StudtMitraAi/releases/tag/v1.1.0",
-  githubApkUrl: "https://github.com/Krishpatil16/StudtMitraAi/releases/download/v1.1.0/studyMitraAi-v1.1.0-debug.apk",
+  githubReleaseUrl: "https://github.com/Krishpatil16/StudtMitraAi/releases/tag/v1.2.0",
+  githubApkUrl: "https://github.com/Krishpatil16/StudtMitraAi/releases/download/v1.2.0/CampusMind-v1.2.0-debug.apk",
 };
 
 function securityHeaders(extra = {}) {
@@ -30,8 +30,8 @@ function renderLandingHtml(origin) {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>studyMitraAi v${RELEASE_INFO.versionName} — AI Study Partner Android App</title>
-  <meta name="description" content="Download studyMitraAi v${RELEASE_INFO.versionName} Android APK — 6 AI Personas, Citation-Backed PDF Q&A, AI Studio, Study Planner, Notes, MCQs & Flashcards." />
+  <title>CampusMind v${RELEASE_INFO.versionName} — AI Study Partner Android App</title>
+  <meta name="description" content="Download CampusMind v${RELEASE_INFO.versionName} Android APK — 6 AI Personas, Citation-Backed PDF Q&A, AI Studio, Study Planner, Notes, MCQs & Flashcards." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
@@ -295,9 +295,9 @@ function renderLandingHtml(origin) {
   <div class="container">
     <div class="topbar">
       <div class="brand">
-        <div class="brand-icon">SM</div>
+        <div class="brand-icon">CM</div>
         <div>
-          <h1>studyMitraAi</h1>
+          <h1>CampusMind</h1>
           <span>AI-Powered University Study Companion</span>
         </div>
       </div>
@@ -339,9 +339,9 @@ function renderLandingHtml(origin) {
     <h2 class="section-title">What's New in v${RELEASE_INFO.versionName}</h2>
     <div class="grid">
       <div class="card">
-        <span class="badge b-lav">AI Engine</span>
-        <h3>1-Tap Model Presets &amp; Auto-Failover</h3>
-        <p>Quick-pick Gemini &amp; free OpenRouter presets in Settings, automatic failover on 404/unsupported models, and automatic retry if a model rejects thinkingConfig.</p>
+        <span class="badge b-lav">Brand &amp; AI Engine</span>
+        <h3>CampusMind Rebrand &amp; Model Presets</h3>
+        <p>Restored CampusMind branding everywhere with 1-tap Gemini &amp; free OpenRouter presets in Settings, 404/unsupported model auto-failover, and automatic thinkingConfig fallback.</p>
       </div>
       <div class="card">
         <span class="badge b-mint">Notes &amp; Quiz</span>
@@ -384,7 +384,7 @@ function renderLandingHtml(origin) {
       <ol class="steps">
         <li>Tap <strong>Download Android APK</strong> above to download <code>${RELEASE_INFO.apkFileName}</code>.</li>
         <li>Open the downloaded file on your Android phone and allow <em>Install unknown apps</em> for your browser/files app if prompted.</li>
-        <li>Sign in with Google inside <strong>studyMitraAi</strong> to sync your profile, memories, PDFs, and study progress.</li>
+        <li>Sign in with Google inside <strong>CampusMind</strong> to sync your profile, memories, PDFs, and study progress.</li>
       </ol>
       <div class="mono-box">
         <span>SHA-256: ${RELEASE_INFO.sha256}</span>
@@ -393,7 +393,7 @@ function renderLandingHtml(origin) {
     </div>
 
     <footer>
-      <span>studyMitraAi v${RELEASE_INFO.versionName} • Edge-delivered via Cloudflare Workers</span>
+      <span>CampusMind v${RELEASE_INFO.versionName} • Edge-delivered via Cloudflare Workers</span>
       <span><a href="${apkDirectUrl}">Direct APK</a> · <a href="${manifestUrl}">JSON Manifest</a> · <a href="${RELEASE_INFO.githubReleaseUrl}" target="_blank" rel="noopener">GitHub Release</a></span>
     </footer>
   </div>
@@ -418,7 +418,7 @@ async function streamApkFromRelease(request) {
   const upstreamHeaders = new Headers();
   const range = request.headers.get("Range");
   if (range) upstreamHeaders.set("Range", range);
-  upstreamHeaders.set("User-Agent", "studyMitraAi-Cloudflare-Worker/1.1.0");
+  upstreamHeaders.set("User-Agent", "CampusMind-Cloudflare-Worker/1.2.0");
 
   const upstream = await fetch(RELEASE_INFO.githubApkUrl, {
     method: request.method === "HEAD" ? "HEAD" : "GET",
@@ -476,7 +476,7 @@ export default {
         return Response.json(
           {
             ok: true,
-            service: "studymitraai",
+            service: "campusmind",
             versionName: RELEASE_INFO.versionName,
             versionCode: RELEASE_INFO.versionCode,
             timestamp: new Date().toISOString(),

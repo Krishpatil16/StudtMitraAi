@@ -302,7 +302,7 @@ class CampusViewModel(
                 )
             }
             repository.logActivity(
-                title = "Personalized studyMitraAi for $stream",
+                title = "Personalized CampusMind for $stream",
                 type = "study",
                 targetRoute = "dashboard",
             )
@@ -582,7 +582,7 @@ class CampusViewModel(
         val conv = conversations.value.firstOrNull { it.id == convId }
         val msgs = if (convId == _activePdfConvId.value) activePdfMessages.value else activeMessages.value
         return buildString {
-            appendLine("# ${conv?.title ?: "studyMitraAi Chat"}")
+            appendLine("# ${conv?.title ?: "CampusMind Chat"}")
             appendLine()
             msgs.forEach { m ->
                 val sender = if (m.role == "user") "Student" else CampusPersonas.byId(m.personaId).name

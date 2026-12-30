@@ -589,7 +589,7 @@ fun SettingsScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = {
-                            onTestVoice("Namaste! Main studyMitraAi hoon, aapka intelligent study partner. Ab main aur natural human voice mein padha sakta hoon.")
+                            onTestVoice("Namaste! Main CampusMind hoon, aapka intelligent study partner. Ab main aur natural human voice mein padha sakta hoon.")
                         },
                         modifier = Modifier.weight(1f),
                     ) { Text("Test Voice") }
