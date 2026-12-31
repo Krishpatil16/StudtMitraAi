@@ -15,7 +15,7 @@ private val Context.campusDataStore by preferencesDataStore(name = "campusmind_s
 
 data class AiEngineConfig(
     val darkMode: Boolean = false,
-    val activeProvider: String = "gemini", // "gemini" | "openrouter"
+    val activeProvider: String = "cloudflare", // "cloudflare" | "gemini" | "openrouter"
     val primaryGeminiModel: String = "gemini-4-hydrogen",
     val fallbackGeminiModel: String = "gemini-3.5-flash-lite",
     val openRouterModel: String = "meta-llama/llama-3.3-70b-instruct:free",
@@ -34,6 +34,8 @@ data class AiEngineConfig(
     val reminderHour: Int = 19,
     val reminderMinute: Int = 0,
     val focusMinutesByDay: Map<String, Int> = emptyMap(),
+    val cloudflareModel: String = "@cf/google/gemma-4-26b-a4b-it",
+    val cloudflareSessionToken: String = "",
 )
 
 class AppPreferences(private val context: Context) {
@@ -59,16 +61,18 @@ class AppPreferences(private val context: Context) {
         val REMINDER_MINUTE = intPreferencesKey("reminder_minute")
         val FOCUS_MINUTES_JSON = stringPreferencesKey("focus_minutes_json")
         val SUBJECT_PENDING_MINUTES_JSON = stringPreferencesKey("subject_pending_minutes_json")
+        val CLOUDFLARE_MODEL = stringPreferencesKey("cloudflare_model")
     }
 
     val configFlow: Flow<AiEngineConfig> = context.campusDataStore.data.map { prefs ->
         AiEngineConfig(
             darkMode = prefs[Keys.DARK_MODE] ?: false,
-            activeProvider = prefs[Keys.ACTIVE_PROVIDER] ?: "gemini",
+            activeProvider = prefs[Keys.ACTIVE_PROVIDER] ?: "cloudflare",
             primaryGeminiModel = prefs[Keys.PRIMARY_GEMINI] ?: "gemini-4-hydrogen",
             fallbackGeminiModel = prefs[Keys.FALLBACK_GEMINI] ?: "gemini-3.5-flash-lite",
             openRouterModel = prefs[Keys.OPENROUTER_MODEL] ?: "meta-llama/llama-3.3-70b-instruct:free",
             openRouterApiKey = prefs[Keys.OPENROUTER_KEY] ?: "",
+            cloudflareModel = prefs[Keys.CLOUDFLARE_MODEL] ?: "@cf/google/gemma-4-26b-a4b-it",
             temperature = prefs[Keys.TEMPERATURE] ?: 0.5f,
             maxOutputTokens = prefs[Keys.MAX_TOKENS] ?: 2048,
             autoFallback = prefs[Keys.AUTO_FALLBACK] ?: true,
@@ -118,11 +122,12 @@ class AppPreferences(private val context: Context) {
         context.campusDataStore.edit { prefs ->
             val current = AiEngineConfig(
                 darkMode = prefs[Keys.DARK_MODE] ?: false,
-                activeProvider = prefs[Keys.ACTIVE_PROVIDER] ?: "gemini",
+                activeProvider = prefs[Keys.ACTIVE_PROVIDER] ?: "cloudflare",
                 primaryGeminiModel = prefs[Keys.PRIMARY_GEMINI] ?: "gemini-4-hydrogen",
                 fallbackGeminiModel = prefs[Keys.FALLBACK_GEMINI] ?: "gemini-3.5-flash-lite",
                 openRouterModel = prefs[Keys.OPENROUTER_MODEL] ?: "meta-llama/llama-3.3-70b-instruct:free",
                 openRouterApiKey = prefs[Keys.OPENROUTER_KEY] ?: "",
+                cloudflareModel = prefs[Keys.CLOUDFLARE_MODEL] ?: "@cf/google/gemma-4-26b-a4b-it",
                 temperature = prefs[Keys.TEMPERATURE] ?: 0.5f,
                 maxOutputTokens = prefs[Keys.MAX_TOKENS] ?: 2048,
                 autoFallback = prefs[Keys.AUTO_FALLBACK] ?: true,
@@ -145,6 +150,7 @@ class AppPreferences(private val context: Context) {
             prefs[Keys.FALLBACK_GEMINI] = updated.fallbackGeminiModel.ifBlank { "gemini-3.5-flash-lite" }
             prefs[Keys.OPENROUTER_MODEL] = updated.openRouterModel.ifBlank { "meta-llama/llama-3.3-70b-instruct:free" }
             prefs[Keys.OPENROUTER_KEY] = updated.openRouterApiKey.trim()
+            prefs[Keys.CLOUDFLARE_MODEL] = updated.cloudflareModel.ifBlank { "@cf/google/gemma-4-26b-a4b-it" }
             prefs[Keys.TEMPERATURE] = updated.temperature.coerceIn(0f, 1.5f)
             prefs[Keys.MAX_TOKENS] = updated.maxOutputTokens.coerceIn(512, 8192)
             prefs[Keys.AUTO_FALLBACK] = updated.autoFallback

@@ -1,6 +1,8 @@
 package com.example
 
 import com.example.core.parseAnswerEvaluation
+import com.example.core.parseCloudflareJsonResponse
+import com.example.core.parseCloudflareSseLine
 import com.example.core.parseExplainerScenes
 import com.example.core.parseGraphSpec
 import org.junit.Assert.assertEquals
@@ -37,5 +39,15 @@ class AiStudioParserRobolectricTest {
         assertEquals(10, eval.score)
         assertEquals(10, eval.maxMarks)
         assertEquals(listOf("Example"), eval.missingKeywords)
+    }
+
+    @Test
+    fun cloudflareAiParsers_extractSseAndJsonTokensCleanly() {
+        assertEquals("Hello", parseCloudflareSseLine("""data: {"response":"Hello"}"""))
+        assertEquals(" world", parseCloudflareSseLine("""data: {"choices":[{"delta":{"content":" world"}}]}"""))
+        assertEquals(null, parseCloudflareSseLine("data: [DONE]"))
+        assertEquals(null, parseCloudflareSseLine("event: ping"))
+        assertEquals("Done text", parseCloudflareJsonResponse("""{"text":"Done text","model":"@cf/google/gemma-4-26b-a4b-it"}"""))
+        assertEquals("Nested", parseCloudflareJsonResponse("""{"result":{"response":"Nested"}}"""))
     }
 }

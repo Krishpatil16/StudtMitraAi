@@ -1,11 +1,15 @@
 package com.example
 
+import com.example.core.AiEngineConfig
 import com.example.core.AiModelPresets
 import com.example.core.CampusPersonas
+import com.example.core.CloudApiException
 import com.example.core.FlashcardDeck
 import com.example.core.QuizSet
 import com.example.core.cleanJsonObject
+import com.example.core.isCloudflareFallbackEligible
 import com.example.core.isFallbackEligibleFailure
+import com.example.core.isFirebaseTokenOrAuthFailure
 import com.example.core.isTransientFailure
 import com.example.ui.components.buildLast7DaysFocusData
 import com.example.ui.components.formatBytes
@@ -77,6 +81,25 @@ class CampusMindUnitTest {
         assertTrue(AiModelPresets.geminiPrimary.contains("gemini-2.5-flash"))
         assertTrue(AiModelPresets.geminiFallback.contains("gemini-3.5-flash-lite"))
         assertTrue(AiModelPresets.openRouterFree.all { it.endsWith(":free") })
+        assertTrue(AiModelPresets.cloudflareFree.contains("@cf/google/gemma-4-26b-a4b-it"))
+        assertTrue(AiModelPresets.cloudflareFree.contains("@cf/zai-org/glm-4.7-flash"))
+    }
+
+    @Test
+    fun aiEngineConfig_defaultsToCloudflareModel() {
+        val cfg = AiEngineConfig()
+        assertEquals("cloudflare", cfg.activeProvider)
+        assertEquals(AiModelPresets.CLOUDFLARE_DEFAULT_MODEL, cfg.cloudflareModel)
+    }
+
+    @Test
+    fun cloudflareFallback_handlesFirebaseTokenInvalidWhenSessionPresent() {
+        val tokenErr = CloudApiException(403, "Firebase App Check token is invalid")
+        val noTokenConfig = com.example.core.AiEngineConfig(cloudflareSessionToken = "")
+        val activeSessionConfig = com.example.core.AiEngineConfig(cloudflareSessionToken = "tok_abc")
+        assertTrue(isFirebaseTokenOrAuthFailure(tokenErr))
+        assertFalse(isCloudflareFallbackEligible(tokenErr, noTokenConfig))
+        assertTrue(isCloudflareFallbackEligible(tokenErr, activeSessionConfig))
     }
 
     @Test

@@ -4,7 +4,6 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -34,19 +33,30 @@ class CampusViewModel(
     private val aiHub: AiEngineHub,
     private val pdfEngine: PdfRagEngine,
     val preferences: AppPreferences,
+    private val sessionStore: CloudflareSessionStore,
 ) : ViewModel() {
 
-    val aiConfig: StateFlow<AiEngineConfig> = preferences.configFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), AiEngineConfig())
+    val aiConfig: StateFlow<AiEngineConfig> = combine(
+        preferences.configFlow,
+        sessionStore.sessionFlow,
+    ) { cfg, sess ->
+        cfg.copy(cloudflareSessionToken = sess?.token.orEmpty())
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, AiEngineConfig())
+
+    private suspend fun resolveAiConfig(): AiEngineConfig {
+        val cfg = aiConfig.value
+        return if (cfg.cloudflareSessionToken.isBlank()) {
+            cfg.copy(cloudflareSessionToken = sessionStore.getSessionToken())
+        } else {
+            cfg
+        }
+    }
 
     private fun <T> Flow<T>.safeState(default: T): StateFlow<T> =
         this.catch { error ->
-            val fsError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (fsError == null && error is CancellationException) throw error
-            Log.w(TAG, "Stream error", fsError ?: error)
-            _bannerError.value = (fsError ?: error).localizedMessage ?: "Sync error occurred."
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Stream error", error)
+            _bannerError.value = error.localizedMessage ?: "Sync error occurred."
             emit(default)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), default)
 
@@ -178,10 +188,7 @@ class CampusViewModel(
         viewModelScope.launch {
             repository.observeProfile(uid)
                 .catch { error ->
-                    val fsError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (fsError == null && error is CancellationException) throw error
+                    if (error is CancellationException) throw error
                     _profileLoaded.value = true
                 }
                 .collect { loaded ->
@@ -270,7 +277,7 @@ class CampusViewModel(
                 onboardingCompleted = true,
                 photoUrl = photoUrl,
                 examFocus = initialSubjects.firstOrNull().orEmpty(),
-                existingCreatedAt = profile.value?.createdAt,
+                existingCreatedAtMillis = profile.value?.createdAtMillis,
                 currentStreak = profile.value?.studyStreak ?: 1L,
             )
             if (res.isFailure) {
@@ -327,7 +334,7 @@ class CampusViewModel(
                 onboardingCompleted = true,
                 photoUrl = profile.value?.photoUrl.orEmpty(),
                 examFocus = examFocus,
-                existingCreatedAt = profile.value?.createdAt,
+                existingCreatedAtMillis = profile.value?.createdAtMillis,
                 currentStreak = profile.value?.studyStreak ?: 1L,
             )
             if (res.isSuccess) {
@@ -375,7 +382,7 @@ class CampusViewModel(
                 }
 
                 val existingTurns = if (isPdfMode) activePdfMessages.value else activeMessages.value
-                val cfg = aiConfig.value
+                val cfg = resolveAiConfig()
 
                 repository.addMessage(
                     convId = convId,
@@ -422,7 +429,11 @@ class CampusViewModel(
 
                 var finalText = ""
                 var usedProvider = cfg.activeProvider
-                var usedModel = if (cfg.activeProvider == "openrouter") cfg.openRouterModel else cfg.primaryGeminiModel
+                var usedModel = when (cfg.activeProvider) {
+                    "cloudflare" -> cfg.cloudflareModel
+                    "openrouter" -> cfg.openRouterModel
+                    else -> cfg.primaryGeminiModel
+                }
 
                 aiHub.streamLive(
                     AiRequest(
@@ -609,7 +620,7 @@ class CampusViewModel(
                 return@launch
             }
             try {
-                val cfg = aiConfig.value
+                val cfg = resolveAiConfig()
                 val ingested = pdfEngine.ingestPdf(
                     uid = uid,
                     docId = docId,
@@ -698,7 +709,7 @@ class CampusViewModel(
                         systemInstruction = "Never fabricate facts outside the provided document excerpts.",
                         history = emptyList(),
                         userPrompt = prompt,
-                        config = aiConfig.value.copy(temperature = 0.3f, maxOutputTokens = 2048),
+                        config = resolveAiConfig().copy(temperature = 0.3f, maxOutputTokens = 2048),
                         useCache = true,
                     )
                 ).collect { if (it is AiStreamEvent.Done) output = it.fullText }
@@ -740,7 +751,7 @@ class CampusViewModel(
                 } else {
                     topicOrDocId.trim() to "University Topic: ${topicOrDocId.trim()}"
                 }
-                val questions = aiHub.generateQuizQuestions(contextText, questionCount, aiConfig.value)
+                val questions = aiHub.generateQuizQuestions(contextText, questionCount, resolveAiConfig())
                 repository.saveQuizSet(
                     title = "${label.substringBeforeLast(".")} Quiz",
                     sourceLabel = label,
@@ -773,7 +784,7 @@ class CampusViewModel(
                 } else {
                     topicOrDocId.trim() to "University Topic: ${topicOrDocId.trim()}"
                 }
-                val cards = aiHub.generateFlashcards(contextText, count, aiConfig.value)
+                val cards = aiHub.generateFlashcards(contextText, count, resolveAiConfig())
                 repository.saveFlashcardDeck(
                     title = "${label.substringBeforeLast(".")} Cards",
                     sourceLabel = label,
@@ -939,7 +950,7 @@ class CampusViewModel(
                         "- ${s.name} (${s.completedHours}/${s.targetHours}h done${if (daysLeft != null) ", exam in $daysLeft days" else ""})"
                     }
                 }
-                val generated = aiHub.generateStudyPlanTasks(summary, dailyHours, aiConfig.value)
+                val generated = aiHub.generateStudyPlanTasks(summary, dailyHours, resolveAiConfig())
                 val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
                 generated.forEach { (title, sub, cat) ->
                     repository.addStudyTask(title, sub, cat, today, 45L)
@@ -982,7 +993,7 @@ class CampusViewModel(
             _isGeneratingGraph.value = true
             _graphError.value = null
             try {
-                val spec = aiHub.generateGraphData(prompt, preferredChartType, aiConfig.value)
+                val spec = aiHub.generateGraphData(prompt, preferredChartType, resolveAiConfig())
                 _graphSpec.value = spec
                 repository.logActivity("Plotted graph: ${spec.title.take(34)}", "study", "ai_studio")
             } catch (e: CancellationException) {
@@ -1003,7 +1014,7 @@ class CampusViewModel(
             _explainerTopic.value = topic
             try {
                 val lang = languageLabel(profile.value?.preferredLanguage ?: "hinglish")
-                val scenes = aiHub.generateExplainerStoryboard(topic, lang, aiConfig.value)
+                val scenes = aiHub.generateExplainerStoryboard(topic, lang, resolveAiConfig())
                 _explainerScenes.value = scenes
                 repository.logActivity("Created explainer: ${topic.take(32)}", "notes", "ai_studio")
             } catch (e: CancellationException) {
@@ -1044,7 +1055,7 @@ class CampusViewModel(
             _isEvaluatingAnswer.value = true
             _evaluationError.value = null
             try {
-                val eval = aiHub.evaluateStudentAnswer(question, studentAnswer, maxMarks, aiConfig.value)
+                val eval = aiHub.evaluateStudentAnswer(question, studentAnswer, maxMarks, resolveAiConfig())
                 _answerEvaluation.value = eval
                 repository.logActivity("Graded answer: ${eval.score}/${eval.maxMarks}", "study", "ai_studio")
             } catch (e: CancellationException) {
@@ -1063,7 +1074,7 @@ class CampusViewModel(
             _isGeneratingMindMap.value = true
             _mindMapError.value = null
             try {
-                val md = aiHub.generateFormulaMindMap(topic, aiConfig.value)
+                val md = aiHub.generateFormulaMindMap(topic, resolveAiConfig())
                 _mindMapMarkdown.value = md
                 repository.logActivity("Formula map: ${topic.take(36)}", "notes", "ai_studio")
             } catch (e: CancellationException) {

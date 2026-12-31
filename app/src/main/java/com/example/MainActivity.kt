@@ -97,8 +97,7 @@ import com.example.core.StudyTask
 import com.example.core.SubjectItem
 import com.example.core.VoiceAssistantManager
 import com.example.core.attemptAutoSignIn
-import com.example.core.authStateFlow
-import com.example.core.configureAppCheck
+import com.example.core.CloudflareSessionStore
 import com.example.core.signOutUser
 import com.example.ui.components.CampusRoute
 import com.example.ui.components.CampusTopBar
@@ -118,14 +117,11 @@ import com.example.ui.screens.StudyPlannerScreen
 import com.example.ui.theme.CampusMindTheme
 import com.example.ui.theme.CampusPurple
 import com.example.ui.theme.LocalCampusColors
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        configureAppCheck(this, intent)
         enableEdgeToEdge()
 
         val appPreferences = AppPreferences(applicationContext)
@@ -151,28 +147,25 @@ private fun CampusMindRoot(appPreferences: AppPreferences) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+    val sessionStore = remember(context) { CloudflareSessionStore(context.applicationContext) }
 
-    val authUser by remember { Firebase.auth.authStateFlow() }
-        .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
-    var autoSignInChecked by remember { mutableStateOf(Firebase.auth.currentUser != null) }
+    val currentSession by remember(sessionStore) { sessionStore.sessionFlow }
+        .collectAsStateWithLifecycle(initialValue = null)
+    var autoSignInChecked by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        if (Firebase.auth.currentUser == null) {
-            attemptAutoSignIn(
-                context = context,
-                credentialManager = credentialManager,
-                onAuthSuccess = { autoSignInChecked = true },
-                onUnauthenticated = { autoSignInChecked = true },
-                scope = scope,
-            )
-        } else {
-            autoSignInChecked = true
-        }
+        attemptAutoSignIn(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = { autoSignInChecked = true },
+            onUnauthenticated = { autoSignInChecked = true },
+            scope = scope,
+        )
     }
 
-    val currentUser = authUser
+    val activeSession = currentSession
     when {
-        currentUser == null && !autoSignInChecked -> {
+        activeSession == null && !autoSignInChecked -> {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -193,7 +186,7 @@ private fun CampusMindRoot(appPreferences: AppPreferences) {
             }
         }
 
-        currentUser == null -> {
+        activeSession == null -> {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -204,21 +197,22 @@ private fun CampusMindRoot(appPreferences: AppPreferences) {
         }
 
         else -> {
-            key(currentUser.uid) {
+            key(activeSession.uid) {
                 val appContext = context.applicationContext
                 val vm: CampusViewModel = viewModel(
-                    key = currentUser.uid,
+                    key = activeSession.uid,
                     factory = viewModelFactory {
                         initializer {
                             val repository = CampusRepository(appContext)
                             val aiHub = AiEngineHub()
                             val pdfEngine = PdfRagEngine(appContext, aiHub)
                             CampusViewModel(
-                                uid = currentUser.uid,
+                                uid = activeSession.uid,
                                 repository = repository,
                                 aiHub = aiHub,
                                 pdfEngine = pdfEngine,
                                 preferences = appPreferences,
+                                sessionStore = CloudflareSessionStore(appContext),
                             )
                         }
                     },
@@ -243,8 +237,8 @@ private fun CampusMindRoot(appPreferences: AppPreferences) {
                             .windowInsetsPadding(WindowInsets.safeDrawing),
                     ) {
                         OnboardingScreen(
-                            initialName = currentUser.displayName.orEmpty(),
-                            photoUrl = currentUser.photoUrl?.toString().orEmpty(),
+                            initialName = activeSession.displayName,
+                            photoUrl = activeSession.photoUrl,
                             onFinish = { name, stream, semester, language, level, subjects, examDateMillis ->
                                 vm.completeOnboarding(
                                     displayName = name,
@@ -254,7 +248,7 @@ private fun CampusMindRoot(appPreferences: AppPreferences) {
                                     knowledgeLevel = level,
                                     initialSubjects = subjects,
                                     examDateMillis = examDateMillis,
-                                    photoUrl = currentUser.photoUrl?.toString().orEmpty(),
+                                    photoUrl = activeSession.photoUrl,
                                 )
                             },
                         )
@@ -262,10 +256,11 @@ private fun CampusMindRoot(appPreferences: AppPreferences) {
                 } else {
                     CampusMindAppShell(
                         vm = vm,
-                        fallbackDisplayName = currentUser.displayName ?: "Student",
-                        fallbackPhotoUrl = currentUser.photoUrl?.toString().orEmpty(),
+                        fallbackDisplayName = activeSession.displayName.ifBlank { "Student" },
+                        fallbackPhotoUrl = activeSession.photoUrl,
                         onSignOut = {
                             signOutUser(
+                                context = context,
                                 credentialManager = credentialManager,
                                 scope = scope,
                             )
@@ -421,10 +416,10 @@ private fun CampusMindAppShell(
 
     val displayName = profile?.displayName?.ifBlank { fallbackDisplayName } ?: fallbackDisplayName
     val photoUrl = profile?.photoUrl?.ifBlank { fallbackPhotoUrl } ?: fallbackPhotoUrl
-    val activeModelLabel = if (aiConfig.activeProvider == "openrouter") {
-        aiConfig.openRouterModel
-    } else {
-        aiConfig.primaryGeminiModel
+    val activeModelLabel = when (aiConfig.activeProvider) {
+        "cloudflare" -> aiConfig.cloudflareModel.substringAfterLast("/")
+        "openrouter" -> aiConfig.openRouterModel
+        else -> aiConfig.primaryGeminiModel
     }
     val upcomingExams = remember(subjects) {
         subjects.filter { it.examDateMillis != null && it.examDateMillis > System.currentTimeMillis() }
@@ -1229,7 +1224,7 @@ private fun NotificationsDialog(
                         items(activity.take(6), key = { "act_${it.id}" }) { item ->
                             Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                                 Text(item.title, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(formatRelativeTime(item.createdAt?.toDate()?.time), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(formatRelativeTime(item.createdAtMillis), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }

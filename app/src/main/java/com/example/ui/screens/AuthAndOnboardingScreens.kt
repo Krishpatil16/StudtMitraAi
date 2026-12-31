@@ -30,10 +30,12 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -54,13 +56,18 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.core.loginWithEmail
 import com.example.core.onGoogleSignInClicked
+import com.example.core.registerWithEmail
+import com.example.core.signInAsGuest
 import com.example.ui.components.PurpleGradientBrush
+import kotlinx.coroutines.launch
 import com.example.ui.theme.BadgeBlueBg
 import com.example.ui.theme.BadgeBlueFg
 import com.example.ui.theme.BadgeLavenderBg
@@ -79,6 +86,10 @@ fun AuthScreen(
     val credentialManager = remember { CredentialManager.create(context) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var authMode by remember { mutableStateOf("quick") } // "quick" | "login" | "register"
+    var studentName by remember { mutableStateOf("") }
+    var emailInput by remember { mutableStateOf("") }
+    var passwordInput by remember { mutableStateOf("") }
 
     Box(
         modifier = Modifier
@@ -161,7 +172,7 @@ fun AuthScreen(
                 FeatureBadgeChip("Memory", Icons.Rounded.Psychology, BadgeMintBg, BadgeMintFg, Modifier.weight(1f))
             }
 
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(22.dp))
             if (!errorMsg.isNullOrBlank()) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -177,45 +188,199 @@ fun AuthScreen(
                 }
             }
 
-            Button(
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = authMode == "quick",
+                    onClick = { authMode = "quick"; errorMsg = null },
+                    label = { Text("Instant Start") },
+                    modifier = Modifier.weight(1f),
+                )
+                FilterChip(
+                    selected = authMode == "login",
+                    onClick = { authMode = "login"; errorMsg = null },
+                    label = { Text("Sign In") },
+                    modifier = Modifier.weight(1f),
+                )
+                FilterChip(
+                    selected = authMode == "register",
+                    onClick = { authMode = "register"; errorMsg = null },
+                    label = { Text("Register") },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            when (authMode) {
+                "quick" -> {
+                    OutlinedTextField(
+                        value = studentName,
+                        onValueChange = { studentName = it },
+                        label = { Text("Your Name (optional)") },
+                        placeholder = { Text("e.g. Krish") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = {
+                            errorMsg = null
+                            isLoading = true
+                            scope.launch {
+                                val res = signInAsGuest(context, studentName.ifBlank { "Student" })
+                                isLoading = false
+                                res.onSuccess { onAuthSuccess() }
+                                    .onFailure { errorMsg = it.localizedMessage ?: "Unable to start student session." }
+                            }
+                        },
+                        enabled = !isLoading,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = CampusPurple),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .testTag("guest_sign_in_button"),
+                    ) {
+                        if (isLoading) {
+                            CircularProgressIndicator(Modifier.size(22.dp), Color.White, strokeWidth = 2.dp)
+                        } else {
+                            Text(
+                                text = "Continue as Student (Instant)",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+                else -> {
+                    if (authMode == "register") {
+                        OutlinedTextField(
+                            value = studentName,
+                            onValueChange = { studentName = it },
+                            label = { Text("Full Name") },
+                            placeholder = { Text("e.g. Krish Patil") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    OutlinedTextField(
+                        value = emailInput,
+                        onValueChange = { emailInput = it },
+                        label = { Text("Email") },
+                        placeholder = { Text("student@college.edu") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = passwordInput,
+                        onValueChange = { passwordInput = it },
+                        label = { Text("Password (min 6 chars)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = {
+                            if (emailInput.isBlank() || passwordInput.length < 6) {
+                                errorMsg = "Enter a valid email and at least 6-character password."
+                                return@Button
+                            }
+                            errorMsg = null
+                            isLoading = true
+                            scope.launch {
+                                val res = if (authMode == "register") {
+                                    registerWithEmail(
+                                        context = context,
+                                        email = emailInput,
+                                        password = passwordInput,
+                                        displayName = studentName.ifBlank { emailInput.substringBefore("@") },
+                                    )
+                                } else {
+                                    loginWithEmail(context, emailInput, passwordInput)
+                                }
+                                isLoading = false
+                                res.onSuccess { onAuthSuccess() }
+                                    .onFailure { errorMsg = it.localizedMessage ?: "Authentication failed." }
+                            }
+                        },
+                        enabled = !isLoading,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = CampusPurple),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp),
+                    ) {
+                        if (isLoading) {
+                            CircularProgressIndicator(Modifier.size(22.dp), Color.White, strokeWidth = 2.dp)
+                        } else {
+                            Text(
+                                text = if (authMode == "register") "Create Cloud Account" else "Sign In with Email",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                HorizontalDivider(modifier = Modifier.weight(1f))
+                Text("OR", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                HorizontalDivider(modifier = Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(14.dp))
+
+            OutlinedButton(
                 onClick = {
                     errorMsg = null
                     isLoading = true
                     onGoogleSignInClicked(
                         context = context,
                         credentialManager = credentialManager,
-                        onAuthSuccess = {
+                        onSuccess = {
                             isLoading = false
                             onAuthSuccess()
                         },
-                        onAuthError = { msg ->
+                        onError = { msg ->
                             isLoading = false
                             errorMsg = msg
                         },
                         scope = scope,
-                        onAuthCancelled = { isLoading = false },
                     )
                 },
                 enabled = !isLoading,
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = CampusPurple),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(54.dp)
+                    .height(48.dp)
                     .testTag("google_sign_in_button"),
             ) {
-                if (isLoading) {
-                    CircularProgressIndicator(Modifier.size(22.dp), Color.White, strokeWidth = 2.dp)
-                } else {
-                    Text(
-                        text = "Sign in with Google",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
-                }
+                Text(
+                    text = "Sign in with Google",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                )
             }
+
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = "Synced on Cloudflare D1 • Free Workers AI Built-in",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }

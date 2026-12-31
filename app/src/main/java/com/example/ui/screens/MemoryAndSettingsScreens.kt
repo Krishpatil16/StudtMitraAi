@@ -235,6 +235,7 @@ fun SettingsScreen(
     onStopVoice: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    var cloudflareModel by remember(config.cloudflareModel) { mutableStateOf(config.cloudflareModel) }
     var primaryModel by remember(config.primaryGeminiModel) { mutableStateOf(config.primaryGeminiModel) }
     var fallbackModel by remember(config.fallbackGeminiModel) { mutableStateOf(config.fallbackGeminiModel) }
     var openRouterModel by remember(config.openRouterModel) { mutableStateOf(config.openRouterModel) }
@@ -392,17 +393,42 @@ fun SettingsScreen(
         CampusCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Interchangeable AI Engine", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = config.activeProvider == "cloudflare",
+                        onClick = { onUpdateConfig { it.copy(activeProvider = "cloudflare") } },
+                        label = { Text("Cloudflare AI (Free)") },
+                    )
                     FilterChip(
                         selected = config.activeProvider == "gemini",
                         onClick = { onUpdateConfig { it.copy(activeProvider = "gemini") } },
-                        label = { Text("Gemini (Keyless)") },
+                        label = { Text("Gemini") },
                     )
                     FilterChip(
                         selected = config.activeProvider == "openrouter",
                         onClick = { onUpdateConfig { it.copy(activeProvider = "openrouter") } },
                         label = { Text("OpenRouter (Free)") },
                     )
+                }
+                OutlinedTextField(cloudflareModel, { cloudflareModel = it }, label = { Text("Cloudflare Workers AI Model ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    AiModelPresets.cloudflareFree.forEach { preset ->
+                        FilterChip(
+                            selected = cloudflareModel.trim() == preset,
+                            onClick = {
+                                cloudflareModel = preset
+                                onUpdateConfig { it.copy(cloudflareModel = preset) }
+                                aiSaveHint = "Cloudflare model set to ${preset.substringAfterLast("/")}"
+                            },
+                            label = { Text(preset.substringAfterLast("/")) },
+                        )
+                    }
                 }
                 OutlinedTextField(primaryModel, { primaryModel = it }, label = { Text("Primary Gemini Model ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(
@@ -498,6 +524,7 @@ fun SettingsScreen(
                     OutlinedButton(
                         onClick = {
                             val defaults = AiEngineConfig()
+                            cloudflareModel = defaults.cloudflareModel
                             primaryModel = defaults.primaryGeminiModel
                             fallbackModel = defaults.fallbackGeminiModel
                             openRouterModel = defaults.openRouterModel
@@ -505,6 +532,8 @@ fun SettingsScreen(
                             summarySlider = defaults.summaryThreshold.toFloat()
                             onUpdateConfig {
                                 it.copy(
+                                    activeProvider = defaults.activeProvider,
+                                    cloudflareModel = defaults.cloudflareModel,
                                     primaryGeminiModel = defaults.primaryGeminiModel,
                                     fallbackGeminiModel = defaults.fallbackGeminiModel,
                                     openRouterModel = defaults.openRouterModel,
@@ -522,6 +551,7 @@ fun SettingsScreen(
                         onClick = {
                             onUpdateConfig {
                                 it.copy(
+                                    cloudflareModel = cloudflareModel.trim(),
                                     primaryGeminiModel = primaryModel.trim(),
                                     fallbackGeminiModel = fallbackModel.trim(),
                                     openRouterModel = openRouterModel.trim(),

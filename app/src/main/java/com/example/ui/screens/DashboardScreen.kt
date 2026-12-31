@@ -586,7 +586,7 @@ private fun RecentActivityCard(
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            text = formatRelativeTime(item.createdAt?.toDate()?.time),
+                            text = formatRelativeTime(item.createdAtMillis),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

@@ -67,6 +67,17 @@ object AiModelPresets {
         "qwen/qwen-2.5-72b-instruct:free",
         "google/gemma-3-27b-it:free",
     )
+
+    const val CLOUDFLARE_DEFAULT_MODEL = "@cf/google/gemma-4-26b-a4b-it"
+    const val CLOUDFLARE_FALLBACK_MODEL = "@cf/zai-org/glm-4.7-flash"
+
+    val cloudflareFree: List<String> = listOf(
+        "@cf/google/gemma-4-26b-a4b-it",
+        "@cf/zai-org/glm-4.7-flash",
+        "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        "@cf/qwen/qwen2.5-coder-32b-instruct",
+        "@cf/mistralai/mistral-small-3.1-24b-instruct",
+    )
 }
 private val TRANSIENT_PHRASES = listOf(
     "unavailable",
@@ -371,6 +382,187 @@ class OpenRouterAiProvider : AiProvider {
     }
 }
 
+internal fun parseCloudflareSseLine(line: String): String? {
+    if (!line.startsWith("data:")) return null
+    val payload = line.removePrefix("data:").trim()
+    if (payload.isBlank() || payload == "[DONE]") return null
+    return runCatching {
+        val json = JSONObject(payload)
+        val direct = json.optString("response", "")
+        if (direct.isNotEmpty()) return@runCatching direct
+        val textField = json.optString("text", "")
+        if (textField.isNotEmpty()) return@runCatching textField
+        val choices = json.optJSONArray("choices")
+        if (choices != null && choices.length() > 0) {
+            choices.optJSONObject(0)
+                ?.optJSONObject("delta")
+                ?.optString("content", "")
+                ?.takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
+    }.getOrNull()
+}
+
+internal fun parseCloudflareJsonResponse(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isBlank()) return ""
+    return runCatching {
+        val json = JSONObject(trimmed)
+        json.optString("text", "")
+            .ifBlank { json.optString("response", "") }
+            .ifBlank { json.optJSONObject("result")?.optString("response", "").orEmpty() }
+    }.getOrDefault("")
+}
+
+class CloudflareAiProvider : AiProvider {
+    override val id: String = "cloudflare"
+
+    private val client by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(20, TimeUnit.SECONDS)
+            .build()
+    }
+
+    override suspend fun streamResponse(
+        request: AiRequest,
+        modelName: String,
+        onDelta: (String) -> Unit,
+    ): String {
+        val token = request.config.cloudflareSessionToken.trim()
+        if (token.isBlank()) {
+            throw IllegalStateException("Please sign in to CampusMind to use Cloudflare Workers AI.")
+        }
+        val messages = JSONArray()
+        if (request.systemInstruction.isNotBlank()) {
+            messages.put(JSONObject().put("role", "system").put("content", request.systemInstruction))
+        }
+        request.history.forEach { turn ->
+            val role = if (turn.role == "model") "assistant" else turn.role
+            messages.put(JSONObject().put("role", role).put("content", turn.content))
+        }
+        messages.put(JSONObject().put("role", "user").put("content", request.userPrompt))
+
+        val effectiveModel = modelName.ifBlank { AiModelPresets.CLOUDFLARE_DEFAULT_MODEL }
+        val bodyJson = JSONObject()
+            .put("model", effectiveModel)
+            .put("messages", messages)
+            .put("temperature", request.config.temperature.toDouble())
+            .put("maxTokens", request.config.maxOutputTokens)
+            .put("stream", true)
+
+        val httpRequest = Request.Builder()
+            .url("${CloudflareSessionStore.BASE_URL}/api/ai/chat")
+            .header("Authorization", "Bearer $token")
+            .header("Content-Type", "application/json")
+            .post(bodyJson.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+
+        val accumulated = StringBuilder()
+        client.newCall(httpRequest).execute().use { response ->
+            if (!response.isSuccessful) {
+                val errRaw = response.body?.string().orEmpty()
+                val errMsg = runCatching { JSONObject(errRaw).optString("error") }.getOrDefault("")
+                    .ifBlank { errRaw.take(240) }
+                throw CloudApiException(
+                    statusCode = response.code,
+                    message = "Cloudflare AI HTTP ${response.code}: $errMsg",
+                    path = "/api/ai/chat",
+                )
+            }
+            val contentType = response.header("Content-Type").orEmpty().lowercase()
+            if (contentType.contains("application/json")) {
+                val raw = response.body?.string().orEmpty()
+                val text = parseCloudflareJsonResponse(raw)
+                if (text.isNotEmpty()) {
+                    accumulated.append(text)
+                    onDelta(text)
+                }
+                return accumulated.toString()
+            }
+
+            val source = response.body?.byteStream()
+                ?: throw IllegalStateException("Cloudflare AI returned an empty stream.")
+            BufferedReader(InputStreamReader(source, Charsets.UTF_8)).use { reader ->
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val line = reader.readLine() ?: break
+                    if (line.startsWith("data:")) {
+                        if (line.removePrefix("data:").trim() == "[DONE]") break
+                        val delta = parseCloudflareSseLine(line)
+                        if (!delta.isNullOrEmpty()) {
+                            accumulated.append(delta)
+                            onDelta(delta)
+                        }
+                    } else if (accumulated.isEmpty() && line.trimStart().startsWith("{")) {
+                        val fallbackText = parseCloudflareJsonResponse(line)
+                        if (fallbackText.isNotEmpty()) {
+                            accumulated.append(fallbackText)
+                            onDelta(fallbackText)
+                        }
+                    }
+                }
+            }
+        }
+        return accumulated.toString()
+    }
+
+    suspend fun completeOnce(
+        systemInstruction: String,
+        userPrompt: String,
+        modelName: String,
+        config: AiEngineConfig,
+        maxTokens: Int = config.maxOutputTokens,
+        temperature: Float = config.temperature,
+    ): String {
+        val token = config.cloudflareSessionToken.trim()
+        if (token.isBlank()) {
+            throw IllegalStateException("Please sign in to CampusMind to use Cloudflare Workers AI.")
+        }
+        val messages = JSONArray()
+        if (systemInstruction.isNotBlank()) {
+            messages.put(JSONObject().put("role", "system").put("content", systemInstruction))
+        }
+        messages.put(JSONObject().put("role", "user").put("content", userPrompt))
+
+        val effectiveModel = modelName.ifBlank { AiModelPresets.CLOUDFLARE_DEFAULT_MODEL }
+        val bodyJson = JSONObject()
+            .put("model", effectiveModel)
+            .put("messages", messages)
+            .put("temperature", temperature.toDouble())
+            .put("maxTokens", maxTokens)
+            .put("stream", false)
+
+        val httpRequest = Request.Builder()
+            .url("${CloudflareSessionStore.BASE_URL}/api/ai/chat")
+            .header("Authorization", "Bearer $token")
+            .header("Content-Type", "application/json")
+            .post(bodyJson.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+
+        client.newCall(httpRequest).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val errMsg = runCatching { JSONObject(raw).optString("error") }.getOrDefault("")
+                    .ifBlank { raw.take(240) }
+                throw CloudApiException(
+                    statusCode = response.code,
+                    message = "Cloudflare AI HTTP ${response.code}: $errMsg",
+                    path = "/api/ai/chat",
+                )
+            }
+            val parsed = parseCloudflareJsonResponse(raw)
+            if (parsed.isNotBlank()) return parsed
+            // Handle SSE payloads if Worker streams anyway
+            return raw.lines()
+                .mapNotNull(::parseCloudflareSseLine)
+                .joinToString("")
+        }
+    }
+}
+
 fun isTransientFailure(e: Exception): Boolean {
     if (e is RequestTimeoutException || e is QuotaExceededException) return true
     if (e is ServerException) {
@@ -393,6 +585,19 @@ fun isFallbackEligibleFailure(e: Exception): Boolean {
         "not supported for generatecontent" in msg
 }
 
+internal fun isFirebaseTokenOrAuthFailure(e: Exception): Boolean {
+    val msg = e.message.orEmpty().lowercase()
+    return "app check" in msg ||
+        "firebase" in msg ||
+        "token" in msg ||
+        Regex("\\b(?:401|403)\\b").containsMatchIn(msg)
+}
+
+internal fun isCloudflareFallbackEligible(e: Exception, config: AiEngineConfig): Boolean {
+    if (config.cloudflareSessionToken.isBlank()) return false
+    return config.autoFallback || isFirebaseTokenOrAuthFailure(e) || isFallbackEligibleFailure(e)
+}
+
 internal fun cleanJsonObject(raw: String): String {
     val trimmed = raw.trim()
         .removePrefix("```json")
@@ -408,45 +613,70 @@ internal fun cleanJsonObject(raw: String): String {
 class AiEngineHub(
     val geminiProvider: GeminiAiProvider = GeminiAiProvider(),
     private val openRouterProvider: OpenRouterAiProvider = OpenRouterAiProvider(),
+    val cloudflareProvider: CloudflareAiProvider = CloudflareAiProvider(),
 ) {
     private val responseCache = object : LinkedHashMap<String, String>(32, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean = size > 30
     }
 
+    private fun activeModelFor(config: AiEngineConfig): String = when (config.activeProvider) {
+        "cloudflare" -> config.cloudflareModel.ifBlank { AiModelPresets.CLOUDFLARE_DEFAULT_MODEL }
+        "openrouter" -> config.openRouterModel.ifBlank { "meta-llama/llama-3.3-70b-instruct:free" }
+        else -> config.primaryGeminiModel.ifBlank { "gemini-4-hydrogen" }
+    }
+
     private fun cacheKey(req: AiRequest): String {
-        val raw = "${req.config.activeProvider}|${req.systemInstruction}|${req.userPrompt}"
+        val raw = "${req.config.activeProvider}|${activeModelFor(req.config)}|${req.systemInstruction}|${req.userPrompt}"
         val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())
         return digest.joinToString("") { "%02x".format(it) }
     }
+
+    private fun resolvePrimaryPair(config: AiEngineConfig): Pair<AiProvider, String> = when (config.activeProvider) {
+        "cloudflare" -> cloudflareProvider to config.cloudflareModel.ifBlank { AiModelPresets.CLOUDFLARE_DEFAULT_MODEL }
+        "openrouter" -> openRouterProvider to config.openRouterModel.ifBlank { "meta-llama/llama-3.3-70b-instruct:free" }
+        else -> geminiProvider to config.primaryGeminiModel.ifBlank { "gemini-4-hydrogen" }
+    }
+
+    private fun resolveFallbackPair(config: AiEngineConfig, primaryPair: Pair<AiProvider, String>): Pair<AiProvider, String> =
+        when (config.activeProvider) {
+            "cloudflare" -> {
+                val cfFallback = if (primaryPair.second == AiModelPresets.CLOUDFLARE_FALLBACK_MODEL) {
+                    "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+                } else {
+                    AiModelPresets.CLOUDFLARE_FALLBACK_MODEL
+                }
+                cloudflareProvider to cfFallback
+            }
+            "openrouter" -> {
+                if (config.cloudflareSessionToken.isNotBlank()) {
+                    cloudflareProvider to config.cloudflareModel.ifBlank { AiModelPresets.CLOUDFLARE_DEFAULT_MODEL }
+                } else {
+                    geminiProvider to config.primaryGeminiModel.ifBlank { "gemini-4-hydrogen" }
+                }
+            }
+            else -> {
+                if (config.cloudflareSessionToken.isNotBlank()) {
+                    geminiProvider to config.fallbackGeminiModel.ifBlank { "gemini-3.5-flash-lite" }
+                } else {
+                    geminiProvider to config.fallbackGeminiModel.ifBlank { "gemini-3.5-flash-lite" }
+                }
+            }
+        }
 
     fun stream(request: AiRequest): Flow<AiStreamEvent> = flow {
         val key = if (request.useCache && request.history.isEmpty()) cacheKey(request) else null
         if (key != null) {
             val cached = synchronized(responseCache) { responseCache[key] }
             if (!cached.isNullOrBlank()) {
-                val model = if (request.config.activeProvider == "openrouter") {
-                    request.config.openRouterModel
-                } else {
-                    request.config.primaryGeminiModel
-                }
+                val model = activeModelFor(request.config)
                 emit(AiStreamEvent.Delta(cached, request.config.activeProvider, model))
                 emit(AiStreamEvent.Done(cached, request.config.activeProvider, model, fromCache = true))
                 return@flow
             }
         }
 
-        val useOpenRouter = request.config.activeProvider == "openrouter"
-        val primaryPair = if (useOpenRouter) {
-            openRouterProvider to request.config.openRouterModel.ifBlank { "meta-llama/llama-3.3-70b-instruct:free" }
-        } else {
-            geminiProvider to request.config.primaryGeminiModel.ifBlank { "gemini-4-hydrogen" }
-        }
-
-        val fallbackPair = if (useOpenRouter) {
-            geminiProvider to request.config.primaryGeminiModel.ifBlank { "gemini-4-hydrogen" }
-        } else {
-            geminiProvider to request.config.fallbackGeminiModel.ifBlank { "gemini-3.5-flash-lite" }
-        }
+        val primaryPair = resolvePrimaryPair(request.config)
+        val fallbackPair = resolveFallbackPair(request.config, primaryPair)
 
         suspend fun runStream(provider: AiProvider, model: String): String {
             val emittedChunks = mutableListOf<String>()
@@ -456,13 +686,22 @@ class AiEngineHub(
             return if (result.isNotBlank()) result else emittedChunks.joinToString("")
         }
 
-        // Stream directly for low TTFT while handling transient failover cleanly
+        suspend fun emitFallback(target: Pair<AiProvider, String>, notice: String) {
+            emit(AiStreamEvent.FallbackNotice(notice))
+            val fallbackText = withTimeout(FALLBACK_TIMEOUT_MS) {
+                runStream(target.first, target.second)
+            }
+            if (fallbackText.isBlank()) throw IllegalStateException("Fallback model returned an empty response.")
+            if (key != null) synchronized(responseCache) { responseCache[key] = fallbackText }
+            emit(AiStreamEvent.Delta(fallbackText, target.first.id, target.second))
+            emit(AiStreamEvent.Done(fallbackText, target.first.id, target.second))
+        }
+
         try {
             val fullText = StringBuilder()
             withTimeout(PRIMARY_TIMEOUT_MS) {
                 primaryPair.first.streamResponse(request, primaryPair.second) { delta ->
                     fullText.append(delta)
-                    // Cannot call emit inside non-suspend lambda, handled via buffer below
                 }
             }
             val finalText = fullText.toString()
@@ -473,30 +712,49 @@ class AiEngineHub(
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             if (!request.config.autoFallback) throw e
-            emit(AiStreamEvent.FallbackNotice("Switching to ${fallbackPair.second} for faster response…"))
-            val fallbackText = withTimeout(FALLBACK_TIMEOUT_MS) {
-                runStream(fallbackPair.first, fallbackPair.second)
+            val cfTarget = cloudflareProvider to request.config.cloudflareModel.ifBlank { AiModelPresets.CLOUDFLARE_DEFAULT_MODEL }
+            try {
+                if (primaryPair == fallbackPair) throw e
+                emitFallback(fallbackPair, "Switching to ${fallbackPair.second} for faster response…")
+            } catch (inner: Exception) {
+                if (inner is CancellationException && inner !is TimeoutCancellationException) throw inner
+                if (primaryPair.first.id != "cloudflare" && request.config.cloudflareSessionToken.isNotBlank()) {
+                    emitFallback(cfTarget, "Switched to Cloudflare AI (${cfTarget.second})")
+                } else {
+                    throw inner
+                }
             }
-            if (fallbackText.isBlank()) throw IllegalStateException("Fallback model returned an empty response.")
-            if (key != null) synchronized(responseCache) { responseCache[key] = fallbackText }
-            emit(AiStreamEvent.Delta(fallbackText, fallbackPair.first.id, fallbackPair.second))
-            emit(AiStreamEvent.Done(fallbackText, fallbackPair.first.id, fallbackPair.second))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            val canFallback = request.config.autoFallback &&
-                (primaryPair != fallbackPair) &&
-                (useOpenRouter || isFallbackEligibleFailure(e))
-            if (!canFallback) throw e
-            Log.w(TAG, "Primary provider failed; failing over to ${fallbackPair.second}", e)
-            emit(AiStreamEvent.FallbackNotice("Primary busy — switched to ${fallbackPair.second}"))
-            val fallbackText = withTimeout(FALLBACK_TIMEOUT_MS) {
-                runStream(fallbackPair.first, fallbackPair.second)
+            val hasCloudflare = request.config.cloudflareSessionToken.isNotBlank()
+            val cfTarget = cloudflareProvider to request.config.cloudflareModel.ifBlank { AiModelPresets.CLOUDFLARE_DEFAULT_MODEL }
+            if (primaryPair.first.id == "gemini" && isFirebaseTokenOrAuthFailure(e) && hasCloudflare) {
+                Log.w(TAG, "Gemini Firebase/App Check token failed; switching to Cloudflare AI", e)
+                emitFallback(cfTarget, "Firebase token unavailable — switched to Cloudflare AI (${cfTarget.second})")
+                return@flow
             }
-            if (fallbackText.isBlank()) throw IllegalStateException("Fallback model returned an empty response.")
-            if (key != null) synchronized(responseCache) { responseCache[key] = fallbackText }
-            emit(AiStreamEvent.Delta(fallbackText, fallbackPair.first.id, fallbackPair.second))
-            emit(AiStreamEvent.Done(fallbackText, fallbackPair.first.id, fallbackPair.second))
+            val canSameFlowFallback = request.config.autoFallback &&
+                (primaryPair != fallbackPair) &&
+                (primaryPair.first.id != "gemini" || isFallbackEligibleFailure(e))
+            if (!canSameFlowFallback) {
+                if (primaryPair.first.id != "cloudflare" && isCloudflareFallbackEligible(e, request.config)) {
+                    emitFallback(cfTarget, "Switched to Cloudflare AI (${cfTarget.second})")
+                    return@flow
+                }
+                throw e
+            }
+            try {
+                Log.w(TAG, "Primary provider failed; failing over to ${fallbackPair.second}", e)
+                emitFallback(fallbackPair, "Primary busy — switched to ${fallbackPair.second}")
+            } catch (fallbackErr: Exception) {
+                if (fallbackErr is CancellationException && fallbackErr !is TimeoutCancellationException) throw fallbackErr
+                if (primaryPair.first.id != "cloudflare" && hasCloudflare) {
+                    emitFallback(cfTarget, "Switched to Cloudflare AI (${cfTarget.second})")
+                } else {
+                    throw fallbackErr
+                }
+            }
         }
     }.flowOn(Dispatchers.IO)
 
@@ -506,28 +764,30 @@ class AiEngineHub(
         if (key != null) {
             val cached = synchronized(responseCache) { responseCache[key] }
             if (!cached.isNullOrBlank()) {
-                val model = if (request.config.activeProvider == "openrouter") {
-                    request.config.openRouterModel
-                } else {
-                    request.config.primaryGeminiModel
-                }
+                val model = activeModelFor(request.config)
                 send(AiStreamEvent.Delta(cached, request.config.activeProvider, model))
                 send(AiStreamEvent.Done(cached, request.config.activeProvider, model, fromCache = true))
                 return@channelFlow
             }
         }
 
-        val useOpenRouter = request.config.activeProvider == "openrouter"
-        val primaryProvider: AiProvider = if (useOpenRouter) openRouterProvider else geminiProvider
-        val primaryModel = if (useOpenRouter) {
-            request.config.openRouterModel.ifBlank { "meta-llama/llama-3.3-70b-instruct:free" }
-        } else {
-            request.config.primaryGeminiModel.ifBlank { "gemini-4-hydrogen" }
-        }
-        val fallbackModel = if (useOpenRouter) {
-            request.config.primaryGeminiModel.ifBlank { "gemini-4-hydrogen" }
-        } else {
-            request.config.fallbackGeminiModel.ifBlank { "gemini-3.5-flash-lite" }
+        val primaryPair = resolvePrimaryPair(request.config)
+        val fallbackPair = resolveFallbackPair(request.config, primaryPair)
+        val primaryProvider = primaryPair.first
+        val primaryModel = primaryPair.second
+        val hasCloudflare = request.config.cloudflareSessionToken.isNotBlank()
+        val cfTarget = cloudflareProvider to request.config.cloudflareModel.ifBlank { AiModelPresets.CLOUDFLARE_DEFAULT_MODEL }
+
+        suspend fun runLiveFallback(target: Pair<AiProvider, String>, notice: String) {
+            send(AiStreamEvent.FallbackNotice(notice))
+            val text = withTimeout(FALLBACK_TIMEOUT_MS) {
+                target.first.streamResponse(request, target.second) { delta ->
+                    trySend(AiStreamEvent.Delta(delta, target.first.id, target.second))
+                }
+            }
+            if (text.isBlank()) throw IllegalStateException("Fallback model returned an empty response.")
+            if (key != null) synchronized(responseCache) { responseCache[key] = text }
+            send(AiStreamEvent.Done(text, target.first.id, target.second))
         }
 
         var emittedAny = false
@@ -543,34 +803,48 @@ class AiEngineHub(
             send(AiStreamEvent.Done(text, primaryProvider.id, primaryModel))
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            if (!request.config.autoFallback || emittedAny || (primaryProvider.id == "gemini" && primaryModel == fallbackModel)) throw e
-            send(AiStreamEvent.FallbackNotice("Timed out — failing over to $fallbackModel…"))
-            val text = withTimeout(FALLBACK_TIMEOUT_MS) {
-                geminiProvider.streamResponse(request, fallbackModel) { delta ->
-                    trySend(AiStreamEvent.Delta(delta, geminiProvider.id, fallbackModel))
+            if (!request.config.autoFallback || emittedAny) throw e
+            try {
+                if (primaryPair == fallbackPair) throw e
+                runLiveFallback(fallbackPair, "Timed out — failing over to ${fallbackPair.second}…")
+            } catch (inner: Exception) {
+                if (inner is CancellationException && inner !is TimeoutCancellationException) throw inner
+                if (primaryProvider.id != "cloudflare" && hasCloudflare) {
+                    runLiveFallback(cfTarget, "Switched to Cloudflare AI (${cfTarget.second})")
+                } else {
+                    throw inner
                 }
             }
-            if (text.isBlank()) throw IllegalStateException("Fallback model returned an empty response.")
-            if (key != null) synchronized(responseCache) { responseCache[key] = text }
-            send(AiStreamEvent.Done(text, geminiProvider.id, fallbackModel))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (primaryProvider.id == "gemini" && !emittedAny && isFirebaseTokenOrAuthFailure(e) && hasCloudflare) {
+                Log.w(TAG, "Gemini Firebase/App Check token failed; switching live stream to Cloudflare AI", e)
+                runLiveFallback(cfTarget, "Firebase token unavailable — switched to Cloudflare AI (${cfTarget.second})")
+                return@channelFlow
+            }
             val canFailover = request.config.autoFallback &&
                 !emittedAny &&
-                !(primaryProvider.id == "gemini" && primaryModel == fallbackModel) &&
-                (useOpenRouter || isFallbackEligibleFailure(e))
-            if (!canFailover) throw e
-            Log.w(TAG, "Primary failed (${e.message}); falling back to $fallbackModel")
-            send(AiStreamEvent.FallbackNotice("Switched to $fallbackModel automatically"))
-            val text = withTimeout(FALLBACK_TIMEOUT_MS) {
-                geminiProvider.streamResponse(request, fallbackModel) { delta ->
-                    trySend(AiStreamEvent.Delta(delta, geminiProvider.id, fallbackModel))
+                (primaryPair != fallbackPair) &&
+                (primaryProvider.id != "gemini" || isFallbackEligibleFailure(e))
+            if (!canFailover) {
+                if (!emittedAny && primaryProvider.id != "cloudflare" && isCloudflareFallbackEligible(e, request.config)) {
+                    runLiveFallback(cfTarget, "Switched to Cloudflare AI (${cfTarget.second})")
+                    return@channelFlow
+                }
+                throw e
+            }
+            try {
+                Log.w(TAG, "Primary failed (${e.message}); falling back to ${fallbackPair.second}")
+                runLiveFallback(fallbackPair, "Switched to ${fallbackPair.second} automatically")
+            } catch (fallbackErr: Exception) {
+                if (fallbackErr is CancellationException && fallbackErr !is TimeoutCancellationException) throw fallbackErr
+                if (primaryProvider.id != "cloudflare" && hasCloudflare) {
+                    runLiveFallback(cfTarget, "Switched to Cloudflare AI (${cfTarget.second})")
+                } else {
+                    throw fallbackErr
                 }
             }
-            if (text.isBlank()) throw IllegalStateException("Fallback model returned an empty response.")
-            if (key != null) synchronized(responseCache) { responseCache[key] = text }
-            send(AiStreamEvent.Done(text, geminiProvider.id, fallbackModel))
         }
     }.flowOn(Dispatchers.IO)
 
@@ -591,20 +865,122 @@ class AiEngineHub(
             appendLine(transcript)
         }
         val buffer = StringBuilder()
-        val modelName = config.fallbackGeminiModel.ifBlank { "gemini-3.5-flash-lite" }
-        withTimeout(PRIMARY_TIMEOUT_MS) {
-            geminiProvider.streamResponse(
-                AiRequest(
-                    systemInstruction = "Summarize conversation history concisely without inventing facts.",
-                    history = emptyList(),
-                    userPrompt = prompt,
-                    config = config.copy(temperature = 0.2f, maxOutputTokens = 700),
-                ),
-                modelName = modelName,
-                onDelta = { buffer.append(it) },
+        stream(
+            AiRequest(
+                systemInstruction = "Summarize conversation history concisely without inventing facts.",
+                history = emptyList(),
+                userPrompt = prompt,
+                config = config.copy(temperature = 0.2f, maxOutputTokens = 700),
             )
+        ).collect { event ->
+            if (event is AiStreamEvent.Done) buffer.append(event.fullText)
         }
         return buffer.toString().take(8000)
+    }
+
+    private suspend fun generateStructuredJsonWithFallback(
+        prompt: String,
+        systemInstruction: String,
+        jsonShapeHint: String,
+        schema: Schema,
+        config: AiEngineConfig,
+        maxTokens: Int = 4096,
+    ): String {
+        val cfPrompt = """
+            $prompt
+
+            CRITICAL OUTPUT RULE: Return ONLY a single valid JSON object (no markdown fences, no introductory text) strictly matching:
+            $jsonShapeHint
+        """.trimIndent()
+
+        suspend fun runCloudflareJson(): String {
+            val primaryCfModel = config.cloudflareModel.ifBlank { AiModelPresets.CLOUDFLARE_DEFAULT_MODEL }
+            val fallbackCfModel = if (primaryCfModel == AiModelPresets.CLOUDFLARE_FALLBACK_MODEL) {
+                "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+            } else {
+                AiModelPresets.CLOUDFLARE_FALLBACK_MODEL
+            }
+            val temp = config.temperature.coerceAtMost(0.35f)
+            return try {
+                val raw = withTimeout(FALLBACK_TIMEOUT_MS) {
+                    cloudflareProvider.completeOnce(
+                        systemInstruction = "$systemInstruction Return valid JSON only.",
+                        userPrompt = cfPrompt,
+                        modelName = primaryCfModel,
+                        config = config,
+                        maxTokens = maxTokens,
+                        temperature = temp,
+                    )
+                }
+                val cleaned = cleanJsonObject(raw)
+                JSONObject(cleaned) // Validate JSON syntax
+                cleaned
+            } catch (e: CancellationException) {
+                throw e
+            } catch (firstErr: Exception) {
+                Log.w(TAG, "Cloudflare JSON primary ($primaryCfModel) retry with $fallbackCfModel: ${firstErr.message}")
+                val raw = withTimeout(FALLBACK_TIMEOUT_MS) {
+                    cloudflareProvider.completeOnce(
+                        systemInstruction = "$systemInstruction Return valid JSON only.",
+                        userPrompt = cfPrompt,
+                        modelName = fallbackCfModel,
+                        config = config,
+                        maxTokens = maxTokens,
+                        temperature = 0.2f,
+                    )
+                }
+                val cleaned = cleanJsonObject(raw)
+                JSONObject(cleaned)
+                cleaned
+            }
+        }
+
+        if (config.activeProvider == "cloudflare") {
+            return runCloudflareJson()
+        }
+
+        if (config.activeProvider == "openrouter") {
+            return try {
+                val raw = withTimeout(FALLBACK_TIMEOUT_MS) {
+                    openRouterProvider.streamResponse(
+                        request = AiRequest(
+                            systemInstruction = "$systemInstruction Return valid JSON only.",
+                            history = emptyList(),
+                            userPrompt = cfPrompt,
+                            config = config.copy(temperature = 0.2f, maxOutputTokens = maxTokens),
+                        ),
+                        modelName = config.openRouterModel.ifBlank { "meta-llama/llama-3.3-70b-instruct:free" },
+                        onDelta = {},
+                    )
+                }
+                val cleaned = cleanJsonObject(raw)
+                JSONObject(cleaned)
+                cleaned
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (config.cloudflareSessionToken.isNotBlank()) runCloudflareJson() else throw e
+            }
+        }
+
+        return try {
+            geminiProvider.generateStructuredJson(
+                prompt = prompt,
+                systemInstruction = systemInstruction,
+                schema = schema,
+                config = config,
+                maxTokens = maxTokens,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (config.cloudflareSessionToken.isNotBlank()) {
+                Log.w(TAG, "Gemini structured JSON failed; falling back to Cloudflare AI: ${e.message}")
+                runCloudflareJson()
+            } else {
+                throw e
+            }
+        }
     }
 
     // Extract voluntary non-sensitive student memories
@@ -635,9 +1011,10 @@ class AiEngineHub(
             If nothing new or durable is shared, return an empty array.
         """.trimIndent()
         return try {
-            val raw = geminiProvider.generateStructuredJson(
+            val raw = generateStructuredJsonWithFallback(
                 prompt = prompt,
                 systemInstruction = "You are a privacy-aware academic memory extractor.",
+                jsonShapeHint = """{"memories":[{"category":"background|learning_style|project|goal|preference","fact":"string under 120 chars"}]}""",
                 schema = schema,
                 config = config,
                 maxTokens = 1024,
@@ -645,7 +1022,7 @@ class AiEngineHub(
             val arr = JSONObject(cleanJsonObject(raw)).optJSONArray("memories") ?: return emptyList()
             buildList {
                 for (i in 0 until arr.length()) {
-                    val obj = arr.getJSONObject(i)
+                    val obj = arr.optJSONObject(i) ?: continue
                     val cat = obj.optString("category", "preference")
                     val fact = obj.optString("fact", "").trim()
                     if (fact.length >= 6 && existingFacts.none { it.equals(fact, ignoreCase = true) }) {
@@ -684,21 +1061,26 @@ class AiEngineHub(
             Generate exactly $questionCount high-quality university MCQ questions with 4 options each and a brief explanation based on:
             $topicOrContext
         """.trimIndent()
-        val raw = geminiProvider.generateStructuredJson(
+        val raw = generateStructuredJsonWithFallback(
             prompt = prompt,
             systemInstruction = "You are a university exam question setter. Never fabricate facts outside the provided context.",
+            jsonShapeHint = """{"questions":[{"question":"string","options":["A","B","C","D"],"correctIndex":0,"explanation":"string"}]}""",
             schema = schema,
             config = config,
             maxTokens = 4096,
         )
         val arr = JSONObject(cleanJsonObject(raw)).getJSONArray("questions")
-        return (0 until arr.length()).map { idx ->
-            val obj = arr.getJSONObject(idx)
-            val opts = obj.getJSONArray("options")
+        return (0 until arr.length()).mapNotNull { idx ->
+            val obj = arr.optJSONObject(idx) ?: return@mapNotNull null
+            val optsArr = obj.optJSONArray("options") ?: return@mapNotNull null
+            val opts = (0 until optsArr.length()).map { optsArr.optString(it) }.filter { it.isNotBlank() }
+            if (opts.isEmpty()) return@mapNotNull null
+            val qText = obj.optString("question", "").trim()
+            if (qText.isBlank()) return@mapNotNull null
             QuizQuestion(
-                question = obj.getString("question"),
-                options = (0 until opts.length()).map { opts.getString(it) },
-                correctIndex = obj.optInt("correctIndex", 0),
+                question = qText,
+                options = opts,
+                correctIndex = obj.optInt("correctIndex", 0).coerceIn(0, (opts.size - 1).coerceAtLeast(0)),
                 explanation = obj.optString("explanation", ""),
             )
         }
@@ -725,17 +1107,21 @@ class AiEngineHub(
             Create $cardCount concise active-recall flashcards based on:
             $topicOrContext
         """.trimIndent()
-        val raw = geminiProvider.generateStructuredJson(
+        val raw = generateStructuredJsonWithFallback(
             prompt = prompt,
             systemInstruction = "You create crisp, high-yield study flashcards.",
+            jsonShapeHint = """{"cards":[{"front":"concise prompt","back":"crisp answer"}]}""",
             schema = schema,
             config = config,
             maxTokens = 4096,
         )
         val arr = JSONObject(cleanJsonObject(raw)).getJSONArray("cards")
-        return (0 until arr.length()).map { idx ->
-            val obj = arr.getJSONObject(idx)
-            Flashcard(front = obj.getString("front"), back = obj.getString("back"), confidence = "new")
+        return (0 until arr.length()).mapNotNull { idx ->
+            val obj = arr.optJSONObject(idx) ?: return@mapNotNull null
+            val front = obj.optString("front", "").trim()
+            val back = obj.optString("back", "").trim()
+            if (front.isBlank() || back.isBlank()) null
+            else Flashcard(front = front, back = back, confidence = "new")
         }
     }
 
@@ -762,17 +1148,21 @@ class AiEngineHub(
             $subjectsSummary
             Categorize each task as 'study' (theory/revision), 'python' (coding practice), or 'notes' (summaries/PDF Q&A).
         """.trimIndent()
-        val raw = geminiProvider.generateStructuredJson(
+        val raw = generateStructuredJsonWithFallback(
             prompt = prompt,
             systemInstruction = "You are an academic study coach crafting balanced, high-impact study tasks.",
+            jsonShapeHint = """{"tasks":[{"title":"actionable study task","subjectName":"subject","category":"study|python|notes"}]}""",
             schema = schema,
             config = config,
             maxTokens = 2048,
         )
         val arr = JSONObject(cleanJsonObject(raw)).getJSONArray("tasks")
-        return (0 until arr.length()).map { idx ->
-            val obj = arr.getJSONObject(idx)
-            Triple(obj.getString("title"), obj.getString("subjectName"), obj.optString("category", "study"))
+        return (0 until arr.length()).mapNotNull { idx ->
+            val obj = arr.optJSONObject(idx) ?: return@mapNotNull null
+            val title = obj.optString("title", "").trim()
+            val subjectName = obj.optString("subjectName", "").trim().ifBlank { "General" }
+            if (title.isBlank()) null
+            else Triple(title, subjectName, obj.optString("category", "study"))
         }
     }
 
@@ -844,9 +1234,10 @@ class AiEngineHub(
             $typeRule
             Compute math equations accurately point by point! For historical/real-world statistics, use accurate realistic estimates and clearly note 'Approximate' in formulaOrSource if needed.
         """.trimIndent()
-        val raw = geminiProvider.generateStructuredJson(
+        val raw = generateStructuredJsonWithFallback(
             prompt = aiPrompt,
             systemInstruction = "You are a precise scientific calculator and data visualization engine.",
+            jsonShapeHint = """{"title":"string","xLabel":"string","yLabel":"string","chartType":"line|bar|scatter","keyInsight":"string","formulaOrSource":"string","points":[{"label":"string","x":0.0,"y":0.0}]}""",
             schema = schema,
             config = config,
             maxTokens = 4096,
@@ -885,9 +1276,10 @@ class AiEngineHub(
             5. Exam Summary & Trick to Remember
             Language for narration: $languageLabel (warm, natural, human teacher voice).
         """.trimIndent()
-        val raw = geminiProvider.generateStructuredJson(
+        val raw = generateStructuredJsonWithFallback(
             prompt = aiPrompt,
             systemInstruction = "You are an award-winning educational video director and teacher.",
+            jsonShapeHint = """{"scenes":[{"title":"string","narration":"string","visualPrompt":"string","keyBullet":"string","durationSeconds":8}]}""",
             schema = schema,
             config = config,
             maxTokens = 4096,
@@ -918,9 +1310,10 @@ class AiEngineHub(
             STUDENT ANSWER: $studentAnswer
             Grade fairly on conceptual accuracy, technical keywords, structure, and exam presentation.
         """.trimIndent()
-        val raw = geminiProvider.generateStructuredJson(
+        val raw = generateStructuredJsonWithFallback(
             prompt = aiPrompt,
             systemInstruction = "You are a strict yet encouraging university examiner.",
+            jsonShapeHint = """{"score":0,"grade":"A","strengths":["string"],"missingKeywords":["string"],"feedback":"string","modelAnswer":"markdown string"}""",
             schema = schema,
             config = config,
             maxTokens = 4096,
